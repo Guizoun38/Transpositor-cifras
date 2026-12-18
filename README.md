@@ -16,9 +16,12 @@ Aplicação Streamlit para transpor cifras em Word e PDF e converter entre acord
 
 ## Criar e padronizar cifras
 
-- **Criar cifra**: cola-se a letra com os acordes por cima. A app divide em blocos (`[Verso 1]`, `[Pré-Refrão]`, `[Refrão] 2x`…), aplica o padrão do grupo e cria um Word para cada pessoa que canta, já no tom dela.
+- **Criar cifra**: cola-se a letra com os acordes por cima (pode ser o texto copiado do Cifra Club; a tablatura e os créditos saem sozinhos). O link da música é obrigatório. A app divide em blocos (`[Verso 1]`, `[Pré-Refrão]`, `[Refrão] 2x`…), aplica o padrão do grupo e cria um Word para cada pessoa que canta, já no tom dela.
 - **Padronizar Word**: carrega-se uma cifra antiga do grupo e a app refaz o Word no padrão, podendo gerar também outros tons.
-- O Word sai sempre em A4, duas colunas e uma só página. A letra fica entre 12 e 9 pt; se não couber a 9 pt, a app avisa em vez de a pôr ainda mais pequena.
+- O Word é feito a partir de `assets/modelo_cifra.docx`, tirado das cifras do Gui (estilos Título, Notas, Letra, Indicacoes e Nota Rodape). A4, duas colunas, uma só página. Acordes e letra a 10 pt; só encolhem até 9 pt se for preciso, e a app avisa se mesmo assim não couber.
+- Nomes de blocos do padrão (os da MultiTracks): Intro, Verso, Pré-Refrão, Refrão, Pós-Refrão, Ponte, Interlúdio, Instrumental, Solo, Turnaround, Vamp, Tag, Rap e Final. Um nome fora da lista ou corrigido é avisado no ecrã.
+- Sem nomes de blocos no texto, a app separa pelas linhas em branco e adivinha: só acordes no início = Intro, no fim = Final, a meio = Turnaround/Interlúdio/Instrumental; a letra que mais se repete = Refrão; a que vem antes dele = Pré-Refrão; letra nova depois do 2.º refrão = Ponte; o resto = Verso.
+- Os tabs usados para alinhar os acordes mantêm-se.
 - Um bloco igual a um anterior (mesma letra e mesmos acordes) fica só com o título (ex.: `[Refrão] 2x`). Se a letra ou os acordes mudam, a app numera: `Verso 1`, `Verso 2`, `Refrão 1`, `Refrão 2`. Se só há uma versão, fica sem número.
 - `Am7?` marca um acorde por confirmar: a app avisa no ecrã, mas o Word sai sem marcas.
 - Por agora as anotações de dinâmica (texto entre parênteses) não entram no Word. Quando entrarem, usam a letra e a cor roxa da legenda do rodapé, no bloco a que se referem.
