@@ -101,3 +101,8 @@ publicar documentos reais no repositório.
 No separador **Evento**: largam-se as cifras em Word, escolhe-se a ordem (coluna Ordem), a data (vem o próximo
 domingo), o nome do evento (ex.: CD) e o formato: acordes (`_AA`), números do Nashville (`_NN`) ou os dois.
 A app junta tudo num Word, cada cifra numa página com o seu cabeçalho: `AAAA-MM-DD_CD_AA.docx`.
+
+## Word e PDF, e Bpm automático
+
+- Tudo o que se descarrega vem em Word e em PDF. O PDF é feito com o LibreOffice, instalado no site pelo `packages.txt`.
+- Na criação de cifras, o Bpm é procurado sozinho na API gratuita do [GetSongBPM](https://getsongbpm.com) quando se escreve o nome da música. Precisa da chave `GETSONGBPM_API_KEY` nos segredos da app (Streamlit Cloud → Settings → Secrets). Sem chave, ou se não encontrar, aparece um link para procurar o Bpm na MultiTracks.

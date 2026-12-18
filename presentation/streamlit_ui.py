@@ -1,4 +1,5 @@
 import io
+import os
 from pathlib import Path
 
 import streamlit as st
@@ -12,6 +13,8 @@ from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
 from domain.sheet import SINGERS, SongMeta, guess_key, organize_blocks, parse_sheet_text, song_head, song_to_text
+from infrastructure.bpm_lookup import find_bpm, search_link
+from infrastructure.word_to_pdf import docx_to_pdf
 
 LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.CHORDS_TO_NASHVILLE: "Acordes para Nashville",
@@ -26,6 +29,52 @@ SHEET_HELP = (
     "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
     "Escreva ? a seguir a um acorde de que não tem a certeza (ex.: Am7?): a app avisa no ecrã."
 )
+
+
+@st.cache_data(show_spinner=False, max_entries=200)
+def _pdf_of(data: bytes) -> bytes | None:
+    return docx_to_pdf(data)
+
+
+def _download(label: str, data: bytes, filename: str, key: str):
+    """Botões para descarregar em Word e em PDF (um Word passa a PDF com o LibreOffice)."""
+    if not filename.lower().endswith(".docx"):
+        st.download_button(f"{label} {filename}", data, filename, key=key)
+        return
+    columns = st.columns(2)
+    columns[0].download_button(f"📄 {label} em Word", data, filename, key=f"{key}_word",
+                               help=filename, use_container_width=True)
+    with st.spinner("A preparar o PDF…"):
+        pdf = _pdf_of(data)
+    if pdf:
+        columns[1].download_button(f"📕 {label} em PDF", pdf, filename[:-5] + ".pdf", key=f"{key}_pdf",
+                                   mime="application/pdf", help=filename[:-5] + ".pdf", use_container_width=True)
+    else:
+        columns[1].caption("O PDF não ficou pronto. Abra o Word e grave como PDF.")
+
+
+def _api_key() -> str:
+    try:
+        return st.secrets.get("GETSONGBPM_API_KEY", "") or os.environ.get("GETSONGBPM_API_KEY", "")
+    except Exception:  # sem ficheiro de segredos
+        return os.environ.get("GETSONGBPM_API_KEY", "")
+
+
+@st.cache_data(show_spinner=False, ttl=7 * 24 * 3600)
+def _bpm_of(title: str, artist: str, api_key: str) -> dict | None:
+    return find_bpm(title, artist, api_key)
+
+
+def _fill_bpm(title: str, artist: str):
+    """Põe o Bpm sozinho quando há nome da música e o campo está vazio (uma vez por música)."""
+    wanted = (title.strip().lower(), artist.strip().lower())
+    if not title.strip() or st.session_state.get("bpm_for") == wanted:
+        return
+    st.session_state.bpm_for = wanted
+    found = _bpm_of(title.strip(), artist.strip(), _api_key()) if _api_key() else None
+    st.session_state.bpm_found = found
+    if found and not st.session_state.get("create_bpm", "").strip():
+        st.session_state.create_bpm = found["bpm"]
 
 
 def run_app():
@@ -63,7 +112,7 @@ def _transpose_tab():
         except (ValueError, ModuleNotFoundError) as exc:
             st.error(str(exc))
     if st.session_state.get("result"):
-        st.download_button("Descarregar ficheiro", st.session_state.result, st.session_state.name)
+        _download("Descarregar", st.session_state.result, st.session_state.name, "transpose_result")
 
 
 def _singer_picker(prefix: str, default_key: str = "C") -> list[tuple[str, str]]:
@@ -94,9 +143,16 @@ def _show_files(files):
             st.caption(f"A coluna 2 começa em {item.report.column_break_before}.")
         if item.doubts:
             st.info("Convém confirmar: " + "; ".join(item.doubts) + ".")
-        st.download_button(f"Descarregar {item.filename}", item.data, item.filename, key=f"dl_{item.filename}")
+        _download(f"{item.singer} – Tom {item.key}", item.data, item.filename, f"dl_{item.filename}")
     if len(files) > 1:
-        st.download_button("Descarregar todas (zip)", zip_for_windows([(item.filename, item.data) for item in files]), "cifras.zip", key=f"zip_{files[0].filename}")
+        pairs = []
+        for item in files:
+            pairs.append((item.filename, item.data))
+            pdf = _pdf_of(item.data)
+            if pdf:
+                pairs.append((item.filename[:-5] + ".pdf", pdf))
+        st.download_button("Descarregar todas, Word e PDF (zip)", zip_for_windows(pairs), "cifras.zip",
+                           key=f"zip_{files[0].filename}")
 
 
 def _use_standard_text(text: str, key: str):
@@ -110,8 +166,15 @@ def _create_tab():
     artist = columns[1].text_input("Artista/Banda")
     columns = st.columns(3)
     original_key = columns[0].selectbox("Tom original", [""] + TONES)
-    bpm = columns[1].text_input("Bpm")
+    _fill_bpm(title, artist)
+    bpm = columns[1].text_input("Bpm", key="create_bpm")
     time_signature = columns[2].text_input("Compasso", "4/4")
+    found = st.session_state.get("bpm_found")
+    if found:
+        st.caption(f"Bpm {found['bpm']} encontrado para \"{found['title']}\" ({found['artist']}) no "
+                   "[GetSongBPM](https://getsongbpm.com). Confirme no YouTube ou na MultiTracks.")
+    elif title.strip():
+        st.caption(f"Não encontrei o Bpm sozinho. [Procurar o Bpm na MultiTracks]({search_link(title, artist)})")
     link = st.text_input("Link da música (YouTube, Spotify…) – obrigatório")
     text = st.text_area("Letra com acordes", height=380, key="sheet_text", help=SHEET_HELP)
     found_key = detect_key(text) or guess_key(text) or original_key
@@ -207,4 +270,4 @@ def _event_tab():
         except ValueError as exc:
             st.error(str(exc))
     for filename, data in st.session_state.get("event_files", []):
-        st.download_button(f"Descarregar {filename}", data, filename, key=f"event_{filename}")
+        _download(f"Descarregar {Path(filename).stem}", data, filename, f"event_{filename}")
