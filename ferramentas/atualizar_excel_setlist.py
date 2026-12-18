@@ -4,8 +4,10 @@ Lê cada Word "Música - Ministro - Tom X.docx" (e o PDF com o mesmo nome), tira
 artista, o tom original, o Bpm, o compasso e o link do YouTube, e escreve:
   - "Cifras": uma linha por cifra (por ministro), com filtros;
   - "Por música": uma linha por música, com o tom de cada ministro e os tons femininos/masculinos;
-  - "Setlist": a folha que o Gui preenche (escolhe música e ministro; tom e links aparecem sozinhos).
-A folha "Setlist" nunca é apagada: ao atualizar, só "Cifras" e "Por música" são refeitas.
+  - "Setlist": a folha que o Gui preenche (escolhe música e ministro; tom e links aparecem sozinhos);
+  - "Ministros": um ministro por linha, com a voz (Feminina/Masculina). Um ministro novo num nome de
+    ficheiro entra aqui sozinho, com a voz por preencher, e passa a aparecer em todas as folhas.
+As folhas "Setlist" e "Ministros" nunca são apagadas: ao atualizar, só "Cifras" e "Por música" são refeitas.
 
 Uso: python3 atualizar_excel_setlist.py "<pasta Cifras Acordes>" ["<pasta onde fica o Excel>"]
 Sem a 2.ª pasta, o Excel fica na pasta acima da das cifras (ex.: "Ativa - Coord").
@@ -23,6 +25,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 EXCEL = "Setlist e Cifras.xlsx"
+VOICES = ("Feminina", "Masculina")
 MINISTERS = {"Ap Daniela": "Feminina", "Pra. Giovanna": "Feminina", "Pra. Erika": "Feminina",
              "Guilherme": "Masculina"}
 NAME_RE = re.compile(r"^(?P<song>.+?) - (?P<who>[^-]+?) - Tom (?P<key>[A-G][#b]?m?)$")
@@ -37,11 +40,48 @@ def letters(text):
     return re.sub(r"[^a-z]", "", unicodedata.normalize("NFKD", text).lower())
 
 
-def minister(name):
-    for known in MINISTERS:
-        if letters(known) in letters(name) or letters(name) in letters(known):
-            return known
-    return name.strip()
+def minister(name, known=None):
+    """O nome conhecido igual a este, sem contar acentos, pontos e espaços, nem o título ("Daniela" = "Ap Daniela")."""
+    wanted = letters(name)
+    for person in known or MINISTERS:
+        if wanted and wanted in (letters(person), letters(person.split()[-1])):
+            return person
+    return " ".join(name.split())
+
+
+def read_ministers(book):
+    """Ministros e vozes da folha "Ministros" (se existir), juntos aos que já conhecemos."""
+    people = dict(MINISTERS)
+    if book is not None and "Ministros" in book.sheetnames:
+        for name, voice, *_ in book["Ministros"].iter_rows(min_row=2, values_only=True):
+            if name and str(name).strip():
+                name = minister(str(name), people)
+                people[name] = str(voice).strip().capitalize() if voice else people.get(name, "")
+    return people
+
+
+def add_new_ministers(people, rows):
+    """Junta os ministros novos que aparecem nos nomes dos ficheiros. Devolve os novos."""
+    new = []
+    for row in rows:
+        if row["who"]:
+            row["who"] = minister(row["who"], people)
+            if row["who"] not in people:
+                people[row["who"]] = ""
+                new.append(row["who"])
+    return new
+
+
+def write_ministers(book, people):
+    if "Ministros" in book.sheetnames:
+        del book["Ministros"]
+    sheet = book.create_sheet("Ministros")
+    header_row(sheet, ["Ministro", "Voz"], [22, 14])
+    for name, voice in people.items():
+        sheet.append([name, voice])
+    voices = DataValidation(type="list", formula1=f'"{",".join(VOICES)}"', allow_blank=True)
+    sheet.add_data_validation(voices)
+    voices.add("B2:B200")
 
 
 def clean_link(url):
@@ -109,13 +149,14 @@ def _number(text):
         return text
 
 
-def write_cifras(book, rows, prefix=""):
+def write_cifras(book, rows, prefix="", people=None):
+    people = people or MINISTERS
     sheet = book.create_sheet("Cifras", 0)
     header_row(sheet, ["Música", "Ministro", "Voz", "Tom", "Tom original", "Artista/Banda", "Bpm", "Compasso",
                        "YouTube", "Word", "PDF", "Chave", "Link YouTube", "Ficheiro Word", "Ficheiro PDF"],
                [38, 16, 11, 7, 12, 30, 7, 10, 12, 10, 8, 4, 4, 4, 4])
     for index, row in enumerate(rows, start=2):
-        sheet.append([row["song"], row["who"], MINISTERS.get(row["who"], ""), row["key"], row["original"],
+        sheet.append([row["song"], row["who"], people.get(row["who"], ""), row["key"], row["original"],
                       row["artist"], _number(row["bpm"]), row["time"], None, None, None, f'{row["song"]}|{row["who"]}',
                       row["link"], prefix + row["word"] if row["word"] else "", prefix + row["pdf"] if row["pdf"] else ""])
         link_cell(sheet.cell(index, 9), row["link"], "Ouvir")
@@ -128,19 +169,20 @@ def write_cifras(book, rows, prefix=""):
     sheet.add_table(table)
 
 
-def write_by_song(book, rows):
+def write_by_song(book, rows, people=None):
+    people = people or MINISTERS
     sheet = book.create_sheet("Por música", 1)
-    names = list(MINISTERS)
+    names = list(people)
     header_row(sheet, ["Música", "Artista/Banda", "Tom original", *names, "Tons femininos", "Tons masculinos", "YouTube"],
-               [38, 30, 12, 12, 14, 12, 12, 22, 18, 12])
+               [38, 30, 12, *[14] * len(names), 22, 18, 12])
     songs = {}
     for row in rows:
         songs.setdefault(row["song"], []).append(row)
     for index, (song, items) in enumerate(songs.items(), start=2):
         first = next((r for r in items if r["artist"]), items[0])
         keys = {r["who"]: r["key"] for r in items}
-        female = sorted({r["key"] for r in items if MINISTERS.get(r["who"]) == "Feminina"})
-        male = sorted({r["key"] for r in items if MINISTERS.get(r["who"]) == "Masculina"})
+        female = sorted({r["key"] for r in items if people.get(r["who"]) == "Feminina"})
+        male = sorted({r["key"] for r in items if people.get(r["who"]) == "Masculina"})
         sheet.append([song, first["artist"], first["original"], *[keys.get(n, "") for n in names],
                       ", ".join(female), ", ".join(male), None])
         link_cell(sheet.cell(index, len(names) + 6), next((r["link"] for r in items if r["link"]), ""), "Ouvir")
@@ -154,7 +196,7 @@ def setlist_lists(sheet):
     voltam a ser postas em cada atualização."""
     sheet.data_validations.dataValidation = []
     songs = DataValidation(type="list", formula1="='Por música'!$A$2:$A$1000", allow_blank=True)
-    people = DataValidation(type="list", formula1=f'"{",".join(MINISTERS)}"', allow_blank=True)
+    people = DataValidation(type="list", formula1="=Ministros!$A$2:$A$200", allow_blank=True)
     sheet.add_data_validation(songs)
     sheet.add_data_validation(people)
     last = max(24, sheet.max_row)
@@ -192,6 +234,7 @@ def write_help(book, count, when):
         "Cifras: uma linha por cifra (cada ministro tem a sua). Use as setas do cabeçalho para filtrar por música, ministro, voz ou tom.",
         "Por música: uma linha por música, com o tom de cada ministro e os tons femininos e masculinos.",
         "Setlist: escolha a música e o ministro nas listas; o tom e os links aparecem sozinhos.",
+        "Ministros: um ministro novo entra aqui sozinho quando aparece no nome de uma cifra. Escolha a voz dele (Feminina ou Masculina).",
         "",
         "Os nomes dos ficheiros têm de seguir: Música - Ministro - Tom X (ex.: Boa Parte - Pra. Giovanna - Tom E).",
         "Os links abrem o Word e o PDF que estão na pasta Cifras Acordes.",
@@ -224,8 +267,12 @@ def main(folder, excel_folder=None):
     else:
         book = Workbook()
         del book[book.active.title]
-    write_cifras(book, rows, prefix)
-    write_by_song(book, rows)
+    people = read_ministers(book)
+    new = add_new_ministers(people, rows)
+    rows.sort(key=lambda r: (letters(r["song"]), r["who"]))
+    write_cifras(book, rows, prefix, people)
+    write_by_song(book, rows, people)
+    write_ministers(book, people)
     if "Setlist" not in book.sheetnames:
         write_setlist(book)
     setlist_lists(book["Setlist"])
@@ -241,6 +288,8 @@ def main(folder, excel_folder=None):
     print(f"{len(rows)} cifras, {len({r['song'] for r in rows})} músicas")
     print("Nome fora do padrão:", unnamed or "nenhum")
     print("Sem link:", no_link or "nenhuma")
+    print("Ministros novos:", new or "nenhum")
+    print("Ministros sem voz:", [n for n, v in people.items() if not v] or "nenhum")
 
 
 if __name__ == "__main__":
