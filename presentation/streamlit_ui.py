@@ -3,6 +3,7 @@ from pathlib import Path
 
 import streamlit as st
 
+from application.event import build_event, next_sunday
 from application.models import ConversionRequest
 from application.zip_files import zip_for_windows
 from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_docx_songs,
@@ -31,13 +32,15 @@ def run_app():
     st.set_page_config(page_title="Cifra Pronta", page_icon="🎸")
     st.title("🎸 Cifra Pronta")
     st.caption("Cria, arruma em blocos e transpõe as cifras do grupo, no padrão e numa só página.")
-    transpose_tab, create_tab, standardize_tab = st.tabs(["Transpor", "Criar cifra", "Padronizar Word"])
+    create_tab, event_tab, standardize_tab, transpose_tab = st.tabs(["Criar cifra", "Evento", "Padronizar Word", "Transpor"])
     with transpose_tab:
         _transpose_tab()
     with create_tab:
         _create_tab()
     with standardize_tab:
         _standardize_tab()
+    with event_tab:
+        _event_tab()
 
 
 def _transpose_tab():
@@ -169,3 +172,39 @@ def _standardize_tab():
             st.error(str(exc))
     if st.session_state.get("standardized"):
         _show_files(st.session_state.standardized)
+
+
+def _event_tab():
+    st.caption("Junte as cifras de um evento num só Word, pela ordem que quiser, para enviar à equipa de louvor. "
+               "Cada cifra fica numa página com o seu cabeçalho.")
+    uploads = st.file_uploader("Cifras em Word (pode largar várias de uma vez)", type=["docx"],
+                               accept_multiple_files=True, key="event_upload")
+    columns = st.columns(3)
+    date = columns[0].date_input("Data do evento", next_sunday(), format="DD/MM/YYYY",
+                                 help="Vem sempre o próximo domingo. Pode escolher outro dia.")
+    name = columns[1].text_input("Nome do evento", "CD", help="Ex.: CD (Celebração de Domingo).")
+    kind = columns[2].radio("Formato", ["Acordes (AA)", "Números (NN)", "Os dois"], horizontal=False)
+    if not uploads:
+        return
+    rows = []
+    for index, upload in enumerate(uploads, start=1):
+        try:
+            songs = read_docx_songs(upload.getvalue())
+            meta, _, key = songs[0]
+            rows.append({"Ordem": index, "Música": meta.title or upload.name, "Ministro": meta.singer, "Tom": key})
+        except Exception:
+            rows.append({"Ordem": index, "Música": upload.name, "Ministro": "", "Tom": ""})
+    st.caption("Mude os números da coluna Ordem para trocar a ordem das músicas.")
+    edited = st.data_editor(rows, hide_index=True, disabled=["Música", "Ministro", "Tom"], key="event_order",
+                            column_config={"Ordem": st.column_config.NumberColumn(min_value=1, step=1)})
+    order = sorted(range(len(uploads)), key=lambda i: (edited[i]["Ordem"] or 0, i))
+    st.write("Ordem final: " + " · ".join(f"{n}. {edited[i]['Música']}" for n, i in enumerate(order, start=1)))
+    if st.button("Criar o ficheiro do evento", type="primary"):
+        files = [uploads[i].getvalue() for i in order]
+        wanted = {"Acordes (AA)": [False], "Números (NN)": [True], "Os dois": [False, True]}[kind]
+        try:
+            st.session_state.event_files = [build_event(files, date, name, numbers) for numbers in wanted]
+        except ValueError as exc:
+            st.error(str(exc))
+    for filename, data in st.session_state.get("event_files", []):
+        st.download_button(f"Descarregar {filename}", data, filename, key=f"event_{filename}")
