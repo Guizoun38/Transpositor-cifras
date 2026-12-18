@@ -1,0 +1,102 @@
+"""Evento: junta várias cifras num só Word para enviar à equipa de louvor.
+
+Cada cifra fica na sua secção, com o seu cabeçalho (nome, artista, link, quem canta e o tom), tal
+como nos ficheiros de domingo do Gui. O nome do ficheiro segue o modelo da pasta Eventos:
+AAAA-MM-DD_[Nome do evento]_AA.docx (acordes) ou _NN.docx (números do Nashville).
+"""
+import copy
+import datetime as dt
+import io
+import re
+
+from docx import Document
+from docx.enum.section import WD_SECTION
+from docx.opc.constants import RELATIONSHIP_TYPE
+from docx.oxml.ns import qn
+
+from application.models import ConversionRequest
+from application.sheet_creation import read_docx_songs
+from application.use_cases import process_document
+from domain.errors import InvalidConversionRequestError
+from domain.models import ConversionMode
+
+R_ID = qn("r:id")
+
+
+def next_sunday(today: dt.date | None = None) -> dt.date:
+    """O domingo que está para vir (se hoje for domingo, é hoje)."""
+    today = today or dt.date.today()
+    return today + dt.timedelta(days=(6 - today.weekday()) % 7)
+
+
+def event_filename(date: dt.date, name: str, numbers: bool) -> str:
+    name = re.sub(r'[\\/:*?"<>|]+', "", name).strip() or "Evento"
+    return f"{date:%Y-%m-%d}_{name}_{'NN' if numbers else 'AA'}.docx"
+
+
+def sheet_key(file_data: bytes) -> str:
+    """O tom em que os acordes da cifra estão: o de quem canta, no cabeçalho."""
+    songs = read_docx_songs(file_data)
+    return songs[0][2] if songs else ""
+
+
+def to_numbers(file_data: bytes) -> bytes:
+    key = sheet_key(file_data)
+    if not key:
+        raise InvalidConversionRequestError("Não encontrei o tom no cabeçalho de uma das cifras.")
+    request = ConversionRequest(ConversionMode.CHORDS_TO_NASHVILLE, key.rstrip("m") if len(key) > 1 and key.endswith("m") else key, None)
+    return process_document(file_data, ".docx", request)
+
+
+def _copy_links(element, source_part, target_part):
+    """As hiperligações (o 'Botão para link da música') apontam para relações da parte de origem."""
+    for node in element.iter():
+        rel_id = node.get(R_ID)
+        if rel_id and rel_id in source_part.rels:
+            rel = source_part.rels[rel_id]
+            if rel.reltype == RELATIONSHIP_TYPE.HYPERLINK:
+                node.set(R_ID, target_part.relate_to(rel.target_ref, RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
+
+
+def _body_elements(document):
+    for element in document.element.body.iterchildren():
+        if element.tag == qn("w:sectPr"):
+            continue
+        element = copy.deepcopy(element)
+        for inner in element.findall(".//" + qn("w:sectPr")):  # uma cifra com várias secções fica numa só
+            inner.getparent().remove(inner)
+        yield element
+
+
+def _fill_header(section, source_section, source_part):
+    header = section.header
+    header.is_linked_to_previous = False
+    for child in list(header._element):
+        header._element.remove(child)
+    for child in source_section.header._element.iterchildren():
+        element = copy.deepcopy(child)
+        _copy_links(element, source_section.header.part, header.part)
+        header._element.append(element)
+
+
+def merge_sheets(files: list[bytes]) -> bytes:
+    """Junta as cifras pela ordem dada: cada uma começa numa página nova, com o seu cabeçalho."""
+    if not files:
+        raise InvalidConversionRequestError("Escolha pelo menos uma cifra.")
+    result = Document(io.BytesIO(files[0]))
+    for extra in files[1:]:
+        source = Document(io.BytesIO(extra))
+        section = result.add_section(WD_SECTION.NEW_PAGE)
+        _fill_header(section, source.sections[0], source.part)
+        anchor = result.element.body.find(qn("w:sectPr"))
+        for element in _body_elements(source):
+            _copy_links(element, source.part, result.part)
+            anchor.addprevious(element)
+    output = io.BytesIO()
+    result.save(output)
+    return output.getvalue()
+
+
+def build_event(files: list[bytes], date: dt.date, name: str, numbers: bool) -> tuple[str, bytes]:
+    sheets = [to_numbers(data) if numbers else data for data in files]
+    return event_filename(date, name, numbers), merge_sheets(sheets)

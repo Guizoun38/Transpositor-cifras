@@ -337,3 +337,32 @@ def test_zip_names_with_accents_are_readable_on_windows():
         assert all(not info.flag_bits & 0x800 for info in infos)
         raw = [info.filename.encode("cp437").decode("cp850") for info in infos]
     assert raw == ["Estações - Ap Daniela - Tom Eb.docx", "Vitorioso és.pdf"]
+
+
+def test_next_sunday_and_event_filename():
+    import datetime as dt
+    from application.event import event_filename, next_sunday
+    assert next_sunday(dt.date(2026, 12, 18)) == dt.date(2026, 12, 20)
+    assert next_sunday(dt.date(2026, 12, 20)) == dt.date(2026, 12, 20)
+    assert event_filename(dt.date(2026, 12, 20), "CD", False) == "2026-12-20_CD_AA.docx"
+    assert event_filename(dt.date(2026, 12, 20), "CD", True) == "2026-12-20_CD_NN.docx"
+
+
+def test_event_joins_sheets_in_order_with_their_own_headers_and_numbers():
+    import datetime as dt
+    import io
+    from docx import Document
+    from application.event import build_event
+    from application.sheet_creation import create_sheets
+    from domain.sheet import SongMeta
+    files = []
+    for title, key in (("Primeira", "G"), ("Segunda", "D")):
+        meta = SongMeta(title=title, artist="Banda", original_key=key, link=f"https://youtu.be/{title}")
+        files.append(create_sheets(meta, f"[Intro]\n| {key} /// |\n[Verso]\n{key}\nLetra", key, [("Guilherme", key)])[0].data)
+    name, data = build_event(files[::-1], dt.date(2026, 12, 20), "CD", True)
+    document = Document(io.BytesIO(data))
+    assert name == "2026-12-20_CD_NN.docx"
+    assert [s.header.paragraphs[0].text for s in document.sections] == ["Segunda", "Primeira"]
+    links = [r.target_ref for s in document.sections for r in s.header.part.rels.values() if r.reltype.endswith("hyperlink")]
+    assert links == ["https://youtu.be/Segunda", "https://youtu.be/Primeira"]
+    assert "| 1 /// |" in [p.text for p in document.paragraphs]

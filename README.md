@@ -95,3 +95,9 @@ publicar documentos reais no repositório.
 - Acordes entre parênteses ficam no Word. Espaços invisíveis do Word são limpos.
 - Um Word com várias músicas (uma por secção) dá um Word por música.
 - A app passou a chamar-se **Cifra Pronta**.
+
+### Evento (juntar cifras)
+
+No separador **Evento**: largam-se as cifras em Word, escolhe-se a ordem (coluna Ordem), a data (vem o próximo
+domingo), o nome do evento (ex.: CD) e o formato: acordes (`_AA`), números do Nashville (`_NN`) ou os dois.
+A app junta tudo num Word, cada cifra numa página com o seu cabeçalho: `AAAA-MM-DD_CD_AA.docx`.
