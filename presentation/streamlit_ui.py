@@ -5,12 +5,12 @@ from pathlib import Path
 import streamlit as st
 
 from application.models import ConversionRequest
-from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_existing_docx,
+from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_docx_songs,
                                         standardize_docx)
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
-from domain.sheet import SINGERS, SongMeta, organize_blocks, parse_sheet_text, song_to_text
+from domain.sheet import SINGERS, SongMeta, guess_key, organize_blocks, parse_sheet_text, song_head, song_to_text
 
 LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.CHORDS_TO_NASHVILLE: "Acordes para Nashville",
@@ -28,8 +28,9 @@ SHEET_HELP = (
 
 
 def run_app():
-    st.set_page_config(page_title="Transpositor de Cifras", page_icon="🎸")
-    st.title("🎸 Transpositor de Cifras")
+    st.set_page_config(page_title="Cifra Pronta", page_icon="🎸")
+    st.title("🎸 Cifra Pronta")
+    st.caption("Cria, arruma em blocos e transpõe as cifras do grupo, no padrão e numa só página.")
     transpose_tab, create_tab, standardize_tab = st.tabs(["Transpor", "Criar cifra", "Padronizar Word"])
     with transpose_tab:
         _transpose_tab()
@@ -113,11 +114,17 @@ def _create_tab():
     bpm = columns[1].text_input("Bpm")
     time_signature = columns[2].text_input("Compasso", "4/4")
     link = st.text_input("Link da música (YouTube, Spotify…) – obrigatório")
-    chords_key = st.selectbox("Em que tom estão os acordes que vai colar?", TONES, index=TONES.index("C"))
     text = st.text_area("Letra com acordes", height=380, key="sheet_text", help=SHEET_HELP)
-    found_key = detect_key(text)
-    if found_key and found_key != chords_key:
-        st.warning(f"O texto diz 'Tom: {found_key}'. Confirme o tom dos acordes acima.")
+    found_key = detect_key(text) or guess_key(text) or original_key
+    found_key = found_key if found_key in TONES else (found_key or "").rstrip("m")
+    default = TONES.index(found_key) if found_key in TONES else TONES.index("C")
+    chords_key = st.selectbox("Em que tom estão os acordes que colou?", TONES, index=default,
+                              help="A app adivinha pelos acordes. Confirme: se estiver errado, a cifra sai noutro tom.")
+    if text.strip() and found_key in TONES:
+        st.caption(f"Pelos acordes, a app acha que está em {found_key}.")
+    head = song_head(text)
+    if head:
+        st.caption("Tirei do topo o título e o autor (não são um bloco): " + " · ".join(head))
     if text.strip():
         st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key))
     singers = _singer_picker("create", chords_key)
@@ -138,12 +145,19 @@ def _standardize_tab():
         return
     link = st.text_input("Link da música (se o Word ainda não tiver)", key="standardize_link")
     try:
-        meta, _, chords_key = read_existing_docx(uploaded.getvalue())
+        songs = read_docx_songs(uploaded.getvalue())
     except Exception as exc:  # documento que o python-docx não consegue abrir
         st.error(f"Não consegui ler este Word: {exc}")
         return
-    st.info(f"Encontrei: {meta.title or 'sem título'} · {meta.artist or 'sem artista'} · "
-            f"{meta.singer or 'sem nome de quem canta'} – Tom {chords_key or '?'}")
+    if not songs:
+        st.error("Não encontrei nenhuma cifra neste Word.")
+        return
+    meta, _, chords_key = songs[0]
+    for song_meta, _, song_key in songs:
+        st.info(f"Encontrei: {song_meta.title or 'sem título'} · {song_meta.artist or 'sem artista'} · "
+                f"{song_meta.singer or 'sem nome de quem canta'} – Tom {song_key or '?'}")
+    if len(songs) > 1:
+        st.caption(f"Este Word tem {len(songs)} músicas: a app faz um Word para cada uma.")
     example = learn_column_break(uploaded.getvalue())
     if example:
         st.caption(f"Neste Word mudaste de coluna antes de [{example.after}], com a coluna 1 a "

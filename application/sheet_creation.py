@@ -8,7 +8,9 @@ from application.models import ConversionRequest
 from domain.errors import InvalidConversionRequestError
 from domain.models import ConversionMode
 from domain.music import transpose_chord
-from domain.sheet import Block, Line, Song, SongMeta, doubts, organize_blocks, parse_sheet_text
+from docx.oxml.ns import qn
+
+from domain.sheet import SINGERS, Block, Line, Song, SongMeta, doubts, organize_blocks, parse_sheet_text
 from infrastructure.docx_builder import BuildReport, build_sheet_docx
 
 KEY = r"([A-G](?:#|b)?m?)"
@@ -74,11 +76,20 @@ def create_sheets(meta: SongMeta, text: str, chords_key: str, singers: list[tupl
     return files
 
 
-def read_existing_docx(file_data: bytes) -> tuple[SongMeta, str, str]:
-    """Lê um Word antigo do grupo: devolve os dados do cabeçalho, o texto da cifra e o tom dos acordes."""
-    from docx import Document
-    document = Document(io.BytesIO(file_data))
-    header = document.sections[0].header
+def _same_name(a: str, b: str) -> bool:
+    import unicodedata
+    def letters(text):
+        text = unicodedata.normalize("NFKD", text)
+        return re.sub(r"[^a-z]", "", text.lower())
+    return letters(a) == letters(b)
+
+
+def standard_singer(name: str) -> str:
+    """'Ap. Daniela' -> 'Ap Daniela': o nome como está na lista do grupo, se for a mesma pessoa."""
+    return next((singer for singer in SINGERS if _same_name(singer, name)), name)
+
+
+def _header_meta(header) -> tuple[SongMeta, str]:
     texts = [p.text.strip() for p in header.paragraphs if p.text.strip()]
     meta = SongMeta(title=texts[0] if texts else "")
     chords_key = ""
@@ -89,20 +100,53 @@ def read_existing_docx(file_data: bytes) -> tuple[SongMeta, str, str]:
             meta.bpm, meta.time_signature = artist.group(3) or "", artist.group(4) or "4/4"
             continue
         singer = SINGER_RE.match(text)
-        if singer and not text.lower().startswith("link"):
-            meta.singer, meta.singer_key = singer.group(1), singer.group(2)
+        if singer and not text.lower().startswith(("link", "mapa")):
+            meta.singer, meta.singer_key = standard_singer(singer.group(1)), singer.group(2)
             chords_key = singer.group(2)
     for rel in header.part.rels.values():
         if rel.reltype.endswith("/hyperlink"):
             meta.link = rel.target_ref
             break
-    lines = []
-    for paragraph in document.paragraphs:
-        parts = paragraph.text.split("\n")
-        if len(parts) > 1:
-            parts = [part for part in parts if part.strip()]
-        lines.extend(parts)
-    return meta, "\n".join(lines), chords_key or meta.original_key
+    return meta, chords_key
+
+
+def _paragraph_lines(paragraph) -> list[str]:
+    parts = paragraph.text.split("\n")
+    if len(parts) > 1:
+        parts = [part for part in parts if part.strip()]
+    return parts
+
+
+def read_docx_songs(file_data: bytes) -> list[tuple[SongMeta, str, str]]:
+    """Lê um Word do grupo. Um Word pode ter várias músicas, uma por secção (cada uma com o seu cabeçalho)."""
+    from docx import Document
+    from docx.text.paragraph import Paragraph
+    document = Document(io.BytesIO(file_data))
+    groups: list[list[str]] = [[]]
+    for element in document.element.body.iterchildren():
+        if element.tag != qn("w:p"):
+            continue
+        groups[-1].extend(_paragraph_lines(Paragraph(element, document)))
+        properties = element.find(qn("w:pPr"))
+        if properties is not None and properties.find(qn("w:sectPr")) is not None:
+            groups.append([])
+    sections = list(document.sections)
+    songs = []
+    for index, lines in enumerate(groups[:len(sections)]):
+        text = "\n".join(lines)
+        if not text.strip():
+            continue
+        meta, chords_key = _header_meta(sections[index].header)
+        songs.append((meta, text, chords_key or meta.original_key))
+    return songs
+
+
+def read_existing_docx(file_data: bytes) -> tuple[SongMeta, str, str]:
+    """Lê a primeira música de um Word antigo do grupo: cabeçalho, texto da cifra e tom dos acordes."""
+    songs = read_docx_songs(file_data)
+    if not songs:
+        return SongMeta(), "", ""
+    return songs[0]
 
 
 def detect_key(text: str) -> str | None:
@@ -113,13 +157,20 @@ def detect_key(text: str) -> str | None:
 
 def standardize_docx(file_data: bytes, singers: list[tuple[str, str]] | None = None,
                      link: str = "") -> list[SheetFile]:
-    meta, text, chords_key = read_existing_docx(file_data)
-    if link.strip():
-        meta.link = link.strip()
-    if not chords_key:
-        raise InvalidConversionRequestError("Não encontrei o tom no cabeçalho (ex.: 'Ap Daniela – Tom F').")
-    singers = singers or [(meta.singer, chords_key)]
-    return create_sheets(meta, text, chords_key, singers, require_link=False)
+    """Refaz no padrão cada música do Word (um Word por música e por pessoa)."""
+    songs = read_docx_songs(file_data)
+    if not songs:
+        raise InvalidConversionRequestError("Não encontrei nenhuma cifra neste Word.")
+    files = []
+    for meta, text, chords_key in songs:
+        if link.strip() and len(songs) == 1:
+            meta.link = link.strip()
+        if not chords_key:
+            raise InvalidConversionRequestError(
+                f"Não encontrei o tom no cabeçalho de '{meta.title}' (ex.: 'Ap Daniela – Tom F').")
+        files.extend(create_sheets(meta, text, chords_key, singers or [(meta.singer, chords_key)],
+                                   require_link=False))
+    return files
 
 
 def learn_column_break(file_data: bytes):

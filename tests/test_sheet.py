@@ -216,3 +216,105 @@ def test_generated_word_has_map_and_column_break():
     assert sheet.report.column_break_before.startswith("[Interlúdio]")
     example = learn_column_break(sheet.data)
     assert example.after == "Interlúdio" and example.before == "Refrão"
+
+
+CIFRA_CLUB_HEAD = """Vitorioso És
+Gabi Sampaio
+
+[Intro] A
+
+[Primeira Parte]
+   A
+Lutamos com armas de fé
+          D    Bm7
+Nós O adoramos
+
+[Refrão]
+F#m7           D
+     Vitorioso és
+
+[Segunda Parte]
+A
+O inferno não prevaleceu
+
+[Refrão]
+
+[Terceira Parte]
+D                E           F#m7
+  Como um trovão,  impetuoso
+( F#m7  C#m7 )
+
+[Refrão Final]
+F#m7           D
+     Vitorioso és
+F#m7           D
+     Vitorioso és
+"""
+
+
+def test_cifra_club_title_and_artist_are_not_a_verse():
+    from domain.sheet import song_head
+    assert song_head(CIFRA_CLUB_HEAD) == ["Vitorioso És", "Gabi Sampaio"]
+    blocks = organize_blocks(parse_sheet_text(CIFRA_CLUB_HEAD, "A"))
+    assert blocks[0].name == "Intro"
+    assert all("Gabi Sampaio" not in line.text for block in blocks for line in block.lines)
+
+
+def test_late_new_verse_becomes_bridge_and_final_double_chorus_is_2x():
+    from domain.sheet import song_map
+    blocks = organize_blocks(parse_sheet_text(CIFRA_CLUB_HEAD, "A"))
+    assert song_map(blocks) == "Intro · Verso 1 · Refrão · Verso 2 · Refrão · Ponte · Refrão 2x"
+    assert blocks[-1].lines == []
+
+
+def test_chords_in_parentheses_are_kept():
+    from domain.sheet import without_annotations
+    assert without_annotations("( F#m7  C#m7 )") == "( F#m7  C#m7 )"
+    assert without_annotations("Ab7M (ataque 5x)") == "Ab7M"
+
+
+def test_guess_key_from_chords():
+    from domain.sheet import guess_key
+    assert guess_key(CIFRA_CLUB_HEAD) == "A"
+    assert guess_key("[Intro]\n| Bb /// | Eb /// | Gm /// | F /// |\nBb   Eb9\nletra") == "Bb"
+
+
+def test_invisible_characters_and_lyrics_like_alleluia():
+    text = "[Ponte 2] 2x\n\u200bEm7\u00a0\u00a0D/F#\n\u200bAle__luia!\nG   Bm  A\nAlelu___ia!"
+    block = parse_sheet_text(text)[0]
+    assert [line.kind for line in block.lines] == ["chords", "lyrics", "chords", "lyrics"]
+    assert "\u200b" not in block.lines[0].text and "\u00a0" not in block.lines[0].text
+
+
+def test_block_written_only_with_bars_repeats_the_sung_block():
+    text = ("[Pré-Refrão]\nB    D#m\nNem correntes\n[Refrão]\nF#  C#\nNa escuridão\n"
+            "[Pré-Refrão]\n| B /// | D#m /// |\n[Ponte 1]\nG\nEstamos juntando\n[Ponte 2]\nEm\nAleluia\n"
+            "[Ponte 1] 2x\n| G /// |\n[Ponte 1] 6x")
+    assert _titles(text) == [("[Pré-Refrão]", 2), ("[Refrão]", 2), ("[Pré-Refrão]", 0), ("[Ponte 1]", 2),
+                             ("[Ponte 2]", 2), ("[Ponte 1] 2x", 0), ("[Ponte 1] 6x", 0)]
+
+
+def test_word_with_several_songs_gives_one_file_per_song():
+    import io
+    from docx import Document
+    from docx.enum.section import WD_SECTION
+    from application.sheet_creation import read_docx_songs, standardize_docx
+    document = Document()
+    songs = [("Salmos 126", "Bb", "[Intro]\n| Bb /// | Eb /// |"), ("Em Teu Nome", "G", "[Intro]\n| Em /// | C /// |")]
+    for index, (title, key, body) in enumerate(songs):
+        section = document.sections[0] if index == 0 else document.add_section(WD_SECTION.NEW_PAGE)
+        section.header.is_linked_to_previous = False
+        header = section.header
+        header.paragraphs[0].text = title
+        header.add_paragraph(f"Artista/Banda: Banda - Tom {key}; Bpm 120; 4/4")
+        header.add_paragraph(f"Ap. Daniela – Tom {key}")
+        for line in body.split("\n"):
+            document.add_paragraph(line)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    found = read_docx_songs(buffer.getvalue())
+    assert [(meta.title, meta.singer, key) for meta, _, key in found] == [
+        ("Salmos 126", "Ap Daniela", "Bb"), ("Em Teu Nome", "Ap Daniela", "G")]
+    files = standardize_docx(buffer.getvalue())
+    assert [item.filename for item in files] == ["Salmos 126 - Ap Daniela - Tom Bb.docx",
+                                                 "Em Teu Nome - Ap Daniela - Tom G.docx"]

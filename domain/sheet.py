@@ -18,11 +18,17 @@ SECTION_NAMES = {
     "instrumental": "Instrumental", "intrumental": "Instrumental",
     "solo": "Solo", "turnaround": "Turnaround", "vamp": "Vamp", "tag": "Tag", "rap": "Rap",
     "final": "Final", "fim": "Final", "outro": "Final", "ending": "Final",
+    "refrão final": "Refrão", "refrao final": "Refrão", "coro final": "Refrão",
 }
 KNOWN_SECTIONS = {"Intro", "Verso", "Pré-Refrão", "Refrão", "Pós-Refrão", "Ponte", "Interlúdio",
                   "Instrumental", "Solo", "Turnaround", "Vamp", "Tag", "Rap", "Final"}
 # Nomes que não existem no padrão e que passam ao mais próximo, com aviso.
-SECTION_FIXES = {"instrumental ponte": "Instrumental", "intrumental ponte": "Instrumental"}
+SECTION_FIXES = {"instrumental ponte": "Instrumental", "intrumental ponte": "Instrumental",
+                 "instrumento": "Instrumental", "violino": "Instrumental", "teclado": "Instrumental",
+                 "guitarra": "Instrumental"}
+LYRIC_SECTIONS = {"Verso", "Pré-Refrão", "Refrão", "Pós-Refrão", "Ponte", "Tag", "Rap"}
+INVISIBLE_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
+NBSP_RE = re.compile("[\u00a0\u202f\u2007]")
 SHARP_TO_FLAT = {"A#": "Bb", "C#": "Db", "D#": "Eb", "F#": "Gb", "G#": "Ab"}
 UNSURE_MARK = "?"
 LABEL_RE = re.compile(r"\[\s*([^\]]*?)\s*\]")
@@ -75,6 +81,8 @@ class Song:
 def normalize_section_name(label: str) -> tuple[str, bool]:
     """Devolve o nome no padrão e se convém confirmar (nome desconhecido ou corrigido)."""
     label = re.sub(r"\s+", " ", label.strip())
+    label = re.sub(r"\s*-\s*", "-", label)
+    label = label.split("=")[0].strip() or label  # "[instrumental = refrão]"
     match = re.fullmatch(r"(.*?)\s*(\d+)", label)
     base, number = (match.group(1), match.group(2)) if match and match.group(1) else (label, "")
     if base.lower() in SECTION_FIXES:
@@ -127,9 +135,13 @@ def without_lyric_annotations(text: str) -> str:
 def without_annotations(text: str) -> str:
     """Por agora o grupo não usa anotações de dinâmica na cifra: ficam de fora do Word.
 
-    Quando voltarem, vão no bloco a que se referem, com o estilo "Indicacoes" (roxo) do modelo.
+    Acordes entre parênteses, como "( F#m7  C#m7 )", são acordes e ficam.
+    Quando voltarem, as anotações vão no bloco a que se referem, com o estilo "Indicacoes" (roxo) do modelo.
     """
-    return re.sub(r"\s*\([^)]*\)", "", text).rstrip()
+    def keep_chords(match):
+        inner = match.group(1)
+        return match.group(0) if inner.strip() and is_chord_line(inner) else ""
+    return re.sub(r"\s*\(([^)]*)\)", keep_chords, text).rstrip()
 
 
 def normalize_chord_line(text: str, key: str | None = None) -> Line:
@@ -179,7 +191,9 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
     Se o texto não tiver nomes de blocos, a app separa pelas linhas em branco e adivinha os nomes.
     Os tabs de alinhamento dos acordes mantêm-se.
     """
+    text = NBSP_RE.sub(" ", INVISIBLE_RE.sub("", text))
     raw_lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    raw_lines = _without_head(raw_lines)
     if not any(line.strip().startswith("[") and LABEL_RE.search(line) for line in raw_lines):
         return guess_sections(_split_on_blank_lines(raw_lines, key))
     blocks: list[Block] = []
@@ -205,6 +219,40 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
             blocks.append(Block("Intro" if _is_chord_text(line) else "Verso", unsure_name=True))
         blocks[-1].lines.append(_classify(line, key))
     return blocks
+
+
+HEAD_MAX_LINES = 4
+
+
+def song_head(text: str) -> list[str]:
+    """As linhas do topo que o Cifra Club põe antes da cifra: título e autor."""
+    lines = [line.strip() for line in INVISIBLE_RE.sub("", text).splitlines()]
+    head = []
+    for line in lines:
+        if not line:
+            continue
+        if line.startswith("[") or _is_chord_text(line) or _is_noise(line):
+            break
+        head.append(line)
+        if len(head) > HEAD_MAX_LINES:
+            return []
+    else:
+        return []
+    return head
+
+
+def _without_head(raw_lines: list[str]) -> list[str]:
+    """Tira o título e o autor do topo (o Cifra Club põe-nos antes da cifra). Não são um bloco."""
+    head = song_head("\n".join(raw_lines))
+    if not head:
+        return raw_lines
+    seen = 0
+    for index, line in enumerate(raw_lines):
+        if line.strip() and not _is_noise(line):
+            seen += 1
+            if seen == len(head):
+                return raw_lines[index + 1:]
+    return raw_lines
 
 
 def _classify(line: str, key: str | None) -> Line:
@@ -291,6 +339,52 @@ def base_name(name: str) -> str:
     return re.sub(r"\s*\d+$", "", name)
 
 
+def _chords_key(block: Block) -> tuple:
+    return tuple(" ".join(line.text.split()) for line in block.lines if line.kind == "chords")
+
+
+def _has_lyrics(block: Block) -> bool:
+    return any(line.kind == "lyrics" for line in block.lines)
+
+
+def fix_common_mistakes(blocks: list[Block]) -> list[Block]:
+    """Erros que o Cifra Club e as cifras antigas costumam ter.
+
+    - Um verso novo, com acordes que nenhum verso teve, depois de pelo menos dois refrões, é a Ponte.
+    - Um bloco que é outro bloco tocado duas vezes seguidas (o "Refrão Final") fica só o título com 2x.
+    - Um bloco de letra escrito só com os compassos (ex.: [Pré-Refrão] | B /// | D#m /// |), quando esse
+      bloco já apareceu com letra, é o mesmo bloco: fica só o título.
+    Tudo o que é mudado fica como dúvida para confirmar.
+    """
+    result = []
+    choruses = 0
+    for block in blocks:
+        base = base_name(block.name)
+        earlier = [b for b in result if base_name(b.name) == base and b.lines]
+        if (base == "Verso" and _has_lyrics(block) and choruses >= 2
+                and all(_chords_key(b) != _chords_key(block) for b in earlier)
+                and _lyrics_key(block) not in {_lyrics_key(b) for b in result}):
+            block = Block("Ponte", block.repeat, block.note, block.lines, True)
+            base = "Ponte"
+            earlier = [b for b in result if base_name(b.name) == base and b.lines]
+        if block.lines and not _has_lyrics(block) and base in LYRIC_SECTIONS:
+            with_lyrics = [b for b in earlier if _has_lyrics(b)]
+            same_name = [b for b in with_lyrics if b.name == block.name]
+            with_lyrics = same_name or with_lyrics
+            if with_lyrics:
+                block = Block(with_lyrics[-1].name, block.repeat, block.note, list(with_lyrics[-1].lines), True)
+        signature = block.signature()
+        for previous in earlier:
+            half = previous.signature()
+            if half and signature == half + half:
+                block = Block(previous.name, "2x", block.note, list(previous.lines), True)
+                break
+        if base == "Refrão":
+            choruses += 1
+        result.append(block)
+    return result
+
+
 def organize_blocks(blocks: list[Block]) -> list[Block]:
     """Regras do grupo para numerar e repetir blocos.
 
@@ -300,19 +394,25 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
     - Se só existe uma versão, fica sem número: Refrão, Refrão, Refrão.
     """
     variants: dict[str, list] = {}
+    by_original_name: dict[str, int] = {}
     chosen = []
-    for block in blocks:
+    for block in fix_common_mistakes(blocks):
         base = base_name(block.name)
         options = variants.setdefault(base, [])
         signature = block.signature()
         if not signature:
-            chosen.append((block, base, len(options) - 1 if options else None, False))
+            # Só o título: "[Ponte 1] 6x" volta a ser a Ponte 1, não a última Ponte que apareceu.
+            last = len(options) - 1 if options else None
+            index = by_original_name.get(block.name, last) if block.name[-1:].isdigit() else last
+            chosen.append((block, base, index, False))
             continue
         if signature in options:
-            chosen.append((block, base, options.index(signature), False))
+            index, first = options.index(signature), False
         else:
             options.append(signature)
-            chosen.append((block, base, len(options) - 1, True))
+            index, first = len(options) - 1, True
+        by_original_name.setdefault(block.name, index)
+        chosen.append((block, base, index, first))
     result = []
     for block, base, index, first in chosen:
         if index is None:
@@ -356,4 +456,35 @@ def song_to_text(blocks: list[Block]) -> str:
 
 
 # Quem canta: o título faz parte do nome (Ap, Pra., ...). Lista atual do grupo.
+MAJOR_STEPS = (0, 2, 4, 5, 7, 9)  # I ii iii IV V vi
+NOTE_INDEX = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F#": 6, "Gb": 6,
+              "G": 7, "G#": 8, "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11, "Cb": 11}
+KEY_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+
+
+def guess_key(text: str) -> str | None:
+    """Adivinha o tom pelos acordes: o tom em que mais acordes "pertencem", com peso no 1.º e no último."""
+    roots = []
+    for line in INVISIBLE_RE.sub("", text).splitlines():
+        if line.strip().startswith("["):
+            line = LABEL_RE.sub(" ", line)
+        if not line.strip() or not _is_chord_text(line):
+            continue
+        for token in re.findall(r"(?<![A-Za-z#])([A-G][#b]?)(m(?!aj)|)", without_annotations(line)):
+            roots.append((NOTE_INDEX[token[0]], token[1] == "m"))
+    if len(roots) < 3:
+        return None
+    best, best_score = None, None
+    for tonic in range(12):
+        score = 0.0
+        for root, minor in roots:
+            step = (root - tonic) % 12
+            if step in MAJOR_STEPS:
+                score += 1 + (0.3 if minor == (step in (2, 4, 9)) else 0)
+        score += 2 * (roots[0][0] == tonic) + 2 * (roots[-1][0] == tonic)
+        if best_score is None or score > best_score:
+            best, best_score = tonic, score
+    return KEY_NAMES[best]
+
+
 SINGERS = ["Ap Daniela", "Pra. Giovanna", "Pra. Erika", "Guilherme"]

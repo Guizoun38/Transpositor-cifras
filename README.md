@@ -1,4 +1,4 @@
-# Transpositor de Cifras V2
+# Cifra Pronta (antigo Transpositor de Cifras)
 
 Link da App: https://transpositor-cifras.streamlit.app/
 
@@ -85,3 +85,13 @@ publicar documentos reais no repositório.
   Se tudo cabe na coluna 1, não força a mudança.
 - Aprende com os exemplos em `assets/mudancas_de_coluna.json` (tirados das cifras do Gui). No separador
   "Padronizar Word", a app mostra onde o Word carregado muda de coluna; esse exemplo pode ser juntado ao ficheiro.
+
+### Melhorias de 18/12 (tarde)
+
+- O título e o autor que o Cifra Club põe no topo já não viram "Verso 1".
+- O tom dos acordes colados é adivinhado pelos próprios acordes (antes vinha sempre "C", e uma cifra em A saía em F#).
+- "Refrão Final" que é o refrão duas vezes fica `[Refrão] 2x`; um verso novo, com outros acordes, depois de dois refrões passa a Ponte (como dúvida).
+- Um bloco escrito só com compassos, quando já apareceu com letra, fica só o título.
+- Acordes entre parênteses ficam no Word. Espaços invisíveis do Word são limpos.
+- Um Word com várias músicas (uma por secção) dá um Word por música.
+- A app passou a chamar-se **Cifra Pronta**.
