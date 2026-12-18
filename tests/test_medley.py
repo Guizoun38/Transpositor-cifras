@@ -55,3 +55,21 @@ def test_any_block_without_lyrics_becomes_bars():
     bars = chords_to_bars(blocks, "4/4")
     assert bars[1].lines[0].text == "| C#m /// | A /// | E /// | B /// |"
     assert bars[0].lines[0].text.split() == ["A", "B"]
+
+
+def test_passing_chords_share_the_bar():
+    from domain.sheet import bars_line, bars_with_notes
+    assert bars_line(["A", "E/G#", "F#m", "D"]) == "| A / E/G# / | F#m /// | D /// |"
+    assert bars_line(["Fm", "Eb/G", "Bb", "Cm"]) == "| Fm / Eb/G / | Bb /// | Cm /// |"  # como no Tudo é Perda
+    assert bars_line(["D", "D4", "D", "D4"]) == "| D / D4 / | D / D4 / |"  # como no Grato Sou
+    assert bars_line(["G", "A", "D/F#", "Bm"]) == "| G /// | A /// | D/F# /// | Bm /// |"  # baixo salta: não é passagem
+    assert bars_line(["A", "E/G#", "F#m"], "3/4") == "| A / E/G# | F#m // |"
+    blocks, notes = bars_with_notes(parse_sheet_text("[Intro]\nA  E/G#  F#m  D\n[Verso]\nA\nLetra", "A"))
+    assert notes == ["E/G# em [Intro]"]
+
+
+def test_written_bars_get_the_beats():
+    blocks = parse_sheet_text("[Intro]\n| A E/G# | F#m |\n[Verso]\nA\nLetra", "A")
+    assert chords_to_bars(blocks)[0].lines[0].text == "| A / E/G# / | F#m /// |"
+    blocks = parse_sheet_text("[Intro]\n| D / D4 / | D /// |\n[Verso]\nA\nLetra", "A")
+    assert chords_to_bars(blocks)[0].lines[0].text == "| D / D4 / | D /// |"

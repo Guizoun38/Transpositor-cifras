@@ -37,3 +37,11 @@ def test_header_and_read_back():
     same = create_sheets(SongMeta("Teste", "Gabi", "A", "", "4/4", "https://youtu.be/x", author="Gabi"),
                          TEXT, "A", [("Guilherme", "A")])[0]
     assert not any("Autor" in line for line in _header(same))
+
+
+def test_author_label_is_bold():
+    meta = SongMeta("Teste", "Ministério Zoe", "A", "", "4/4", "https://youtu.be/x", author="Fulano")
+    sheet = create_sheets(meta, TEXT, "A", [("Guilherme", "A")])[0]
+    header = Document(__import__("io").BytesIO(sheet.data)).sections[0].header
+    line = next(p for p in header.paragraphs if "Autor" in p.text)
+    assert [r.text for r in line.runs if r.bold][:2] == ["Artista/Banda: ", "Autor: "]
