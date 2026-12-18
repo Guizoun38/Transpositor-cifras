@@ -76,3 +76,12 @@ PDF é menos editável: só são suportados PDFs com texto selecionável, sem OC
 
 Os testes de integração criam documentos DOCX e PDF sintéticos em memória, sem
 publicar documentos reais no repositório.
+
+### Mapa da música e mudança de coluna
+
+- O cabeçalho do Word traz o **Mapa** (ex.: `Intro 1x · Verso 1 · Refrão · Interlúdio · Ponte 2x`), como no QMe.
+- A app escolhe a melhor altura para passar à coluna 2: dá pontos a cada sítio possível, preferindo a coluna 1
+  cheia a cerca de 75–80% e o início de uma segunda parte (Interlúdio, Instrumental, Solo, Ponte, Vamp) depois de um refrão.
+  Se tudo cabe na coluna 1, não força a mudança.
+- Aprende com os exemplos em `assets/mudancas_de_coluna.json` (tirados das cifras do Gui). No separador
+  "Padronizar Word", a app mostra onde o Word carregado muda de coluna; esse exemplo pode ser juntado ao ficheiro.

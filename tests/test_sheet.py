@@ -172,3 +172,47 @@ def test_link_is_required_to_create_a_sheet():
     import pytest
     with pytest.raises(ValueError, match="link"):
         create_sheets(SongMeta("Sem link"), "[Verso]\nC\nLetra", "C", [("Guilherme", "C")])
+
+
+def test_song_map_lists_blocks_in_order():
+    from domain.sheet import Block, song_map
+    blocks = [Block("Intro", "1x"), Block("Verso 1"), Block("Refrão", "2x"), Block("Ponte")]
+    assert song_map(blocks) == "Intro 1x · Verso 1 · Refrão 2x · Ponte"
+
+
+def test_column_break_prefers_second_part_around_seventy_percent():
+    from domain.column_break import choose_column_break
+    names = ["Intro", "Verso 1", "Refrão", "Verso 2", "Refrão", "Interlúdio", "Ponte", "Refrão"]
+    heights = [10, 20, 20, 20, 5, 5, 20, 5]  # capacidade 100, coluna 1 a 75% antes do Interlúdio
+    assert choose_column_break(names, heights, 100) == 5
+
+
+def test_column_break_none_when_everything_fits_in_column_one():
+    from domain.column_break import choose_column_break
+    assert choose_column_break(["Intro", "Verso", "Refrão"], [10, 20, 20], 100) is None
+
+
+def test_column_break_falls_back_to_space_when_no_second_part():
+    from domain.column_break import choose_column_break
+    names = ["Intro", "Verso 1", "Refrão", "Verso 2", "Refrão"]
+    heights = [10, 40, 40, 40, 10]
+    assert choose_column_break(names, heights, 100) == 3  # depois do refrão, coluna 1 a 90%
+
+
+def test_generated_word_has_map_and_column_break():
+    import io
+    from docx import Document
+    from application.sheet_creation import create_sheets, learn_column_break
+    from domain.sheet import SongMeta
+    verse = "\n".join(["G       D", "Linha da letra numero um bem comprida"] * 6)
+    text = "\n\n".join([
+        "[Intro]\nG D Em C", f"[Verso 1]\n{verse}", f"[Refrão]\n{verse}x", f"[Verso 2]\n{verse}y",
+        f"[Refrão]\n{verse}x", "[Interlúdio]\n| G /// | D /// |", f"[Ponte]\n{verse}z", f"[Refrão]\n{verse}x",
+    ])
+    meta = SongMeta(title="Teste", artist="Banda", original_key="G", link="https://exemplo.pt")
+    sheet = create_sheets(meta, text, "G", [("Guilherme", "A")])[0]
+    header = " ".join(p.text for p in Document(io.BytesIO(sheet.data)).sections[0].header.paragraphs)
+    assert "Mapa: Intro · Verso 1 · Refrão · Verso 2 · Refrão · Interlúdio · Ponte · Refrão" in header
+    assert sheet.report.column_break_before.startswith("[Interlúdio]")
+    example = learn_column_break(sheet.data)
+    assert example.after == "Interlúdio" and example.before == "Refrão"

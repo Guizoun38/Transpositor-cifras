@@ -10,13 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from docx import Document
-from docx.enum.text import WD_COLOR_INDEX
+from docx.enum.text import WD_BREAK, WD_COLOR_INDEX
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
-from domain.sheet import Block, Song, without_annotations, without_lyric_annotations
+from domain.column_break import choose_column_break
+from domain.sheet import Block, Song, song_map, without_annotations, without_lyric_annotations
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "modelo_cifra.docx"
 DYNAMICS_COLOR = RGBColor(0x77, 0x20, 0x6D)
@@ -33,12 +34,37 @@ CM_TO_PT = 28.3465
 # para lá das margens do modelo.
 BODY_HEIGHT_CM = 29.7 - 3.3 - 1.8
 TAB_CHARS = 6
+MAP_LINE_CM = 0.45
+MAP_CHARS_PER_LINE = 110
 
 
 @dataclass
 class BuildReport:
     font_size: float
     fits_one_page: bool
+    column_break_before: str = ""
+
+
+def map_lines(blocks: list[Block]) -> int:
+    text = song_map(blocks)
+    return max(1, math.ceil((len(text) + 6) / MAP_CHARS_PER_LINE)) if text else 0
+
+
+def column_capacity(blocks: list[Block] | None = None, with_map: bool = True) -> float:
+    height = BODY_HEIGHT_CM
+    if with_map and blocks:
+        height -= MAP_LINE_CM * map_lines(blocks)
+    return height * CM_TO_PT * 0.95
+
+
+def chars_per_line(size: float) -> int:
+    return int(_column_width_pt() / (size * 0.47))
+
+
+def block_heights(blocks: list[Block], size: float) -> list[float]:
+    width = chars_per_line(size)
+    return [_block_height(block, size, width)
+            for block in blocks]
 
 
 def _column_width_pt() -> float:
@@ -64,11 +90,9 @@ def _block_height(block: Block, size: float, chars_per_line: int) -> float:
 
 
 def fits_one_page(blocks: list[Block], size: float) -> bool:
-    column_height = BODY_HEIGHT_CM * CM_TO_PT * 0.95
-    chars_per_line = int(_column_width_pt() / (size * 0.47))
+    column_height = column_capacity(blocks)
     column, used = 0, 0.0
-    for block in blocks:
-        height = _block_height(block, size, chars_per_line)
+    for height in block_heights(blocks, size):
         if used and used + height > column_height:
             column, used = column + 1, 0.0
         used += height
@@ -132,6 +156,13 @@ def _write_header(document, section, song: Song):
     key = singer.add_run(f"Tom {meta.singer_key}")
     key.bold = True
     key.font.highlight_color = WD_COLOR_INDEX.YELLOW
+    route = song_map(song.blocks)
+    if route:
+        line = _tight(header.add_paragraph(style="Normal"))
+        label = line.add_run("Mapa: ")
+        label.bold = True
+        label.font.size = Pt(9)
+        line.add_run(route).font.size = Pt(9)
 
 
 def _write_footer(document, section):
@@ -156,10 +187,18 @@ def build_sheet_docx(song: Song) -> tuple[bytes, BuildReport]:
         document.styles[name].font.size = Pt(size)
     _write_header(document, section, song)
     _write_footer(document, section)
+    break_at = None
+    if report.fits_one_page:
+        break_at = choose_column_break([block.name for block in song.blocks],
+                                       block_heights(song.blocks, size), column_capacity(song.blocks))
+    if break_at is not None:
+        report.column_break_before = song.blocks[break_at].title
     for index, block in enumerate(song.blocks):
         title = document.add_paragraph(style="Normal")
         _tight(title)
-        if index:
+        if index == break_at:
+            title.add_run().add_break(WD_BREAK.COLUMN)
+        elif index:
             title.paragraph_format.space_before = Pt(size * 0.7)
         run = title.add_run(block.title)
         run.bold = True
