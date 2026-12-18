@@ -36,6 +36,9 @@ BODY_HEIGHT_CM = 29.7 - 3.3 - 1.8
 TAB_CHARS = 6
 MAP_LINE_CM = 0.45
 MAP_CHARS_PER_LINE = 110
+# Medida com o medley do Gui (Santidade + Primeira essência + ...): com os blocos colados, as linhas
+# ocupam menos do que a conta geral diz.
+MEDLEY_FACTOR = 0.93
 
 
 @dataclass
@@ -63,8 +66,20 @@ def chars_per_line(size: float) -> int:
 
 def block_heights(blocks: list[Block], size: float) -> list[float]:
     width = chars_per_line(size)
-    return [_block_height(block, size, width)
-            for block in blocks]
+    heights = []
+    medley = any(block.song for block in blocks)
+    for index, block in enumerate(blocks):
+        height = _block_height(block, size, width)
+        if medley:  # nos medleys os blocos ficam colados, como nas cifras do Gui
+            height = (height - size * 0.7) * MEDLEY_FACTOR
+        if _starts_song(blocks, index):  # nome da música do medley (e uma linha em branco antes)
+            height += (size + 1) * 1.22 * (2 if index else 1)
+        heights.append(height)
+    return heights
+
+
+def _starts_song(blocks: list[Block], index: int) -> bool:
+    return bool(blocks[index].song) and (index == 0 or blocks[index - 1].song != blocks[index].song)
 
 
 def _column_width_pt() -> float:
@@ -194,11 +209,25 @@ def build_sheet_docx(song: Song) -> tuple[bytes, BuildReport]:
     if break_at is not None:
         report.column_break_before = song.blocks[break_at].title
     for index, block in enumerate(song.blocks):
+        new_song = _starts_song(song.blocks, index)
+        if new_song:
+            # Medley: o nome da música a negrito e realçado a amarelo, como nas cifras do Gui,
+            # com uma linha em branco antes (menos na primeira).
+            if index and index != break_at:
+                _tight(document.add_paragraph(style="Letra"))
+            name = _tight(document.add_paragraph(style="Normal"))
+            if index == break_at:
+                name.add_run().add_break(WD_BREAK.COLUMN)
+            name.paragraph_format.keep_with_next = True
+            run = name.add_run(block.song)
+            run.bold = True
+            run.font.size = Pt(size + 1)
+            run.font.highlight_color = WD_COLOR_INDEX.YELLOW
         title = document.add_paragraph(style="Normal")
         _tight(title)
-        if index == break_at:
+        if index == break_at and not new_song:
             title.add_run().add_break(WD_BREAK.COLUMN)
-        elif index:
+        elif index and not new_song and not block.song:
             title.paragraph_format.space_before = Pt(size * 0.7)
         run = title.add_run(block.title)
         run.bold = True
