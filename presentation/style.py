@@ -1,14 +1,14 @@
-"""O aspeto do site: estilo "Palco moderno" em versão clara (roxo-coral, como as luzes de palco)."""
+"""O aspeto do site: estilo "Palco moderno" em versão clara (verde-água)."""
 
 CSS = """
 <style>
-:root { --cp-violet: #8B4FE0; --cp-coral: #FF6F61; --cp-grad: linear-gradient(90deg, #8B4FE0, #FF6F61);
-        --cp-muted: #7A7287; --cp-line: #E6E0EF; }
+:root { --cp-green: #0E9F6E; --cp-teal: #22B8CF; --cp-grad: linear-gradient(90deg, #0E9F6E, #22B8CF);
+        --cp-muted: #7A7287; --cp-line: #DDEBE6; }
 .stApp {
   background:
-    radial-gradient(700px 360px at 0% -5%, rgba(139, 79, 224, .13), transparent 70%),
-    radial-gradient(600px 320px at 100% 0%, rgba(255, 111, 97, .10), transparent 70%),
-    #FBFAFD;
+    radial-gradient(700px 360px at 0% -5%, rgba(14, 159, 110, .13), transparent 70%),
+    radial-gradient(600px 320px at 100% 0%, rgba(34, 184, 207, .10), transparent 70%),
+    #F9FCFB;
 }
 .block-container { max-width: 880px; padding-top: 4.6rem; }
 [data-testid="stHeader"] { background: transparent; }
@@ -32,10 +32,10 @@ CSS = """
 .stTabs .react-aria-SelectionIndicator { display: none; }
 .stTabs [data-testid="stTabPanel"] { background: rgba(255, 255, 255, .8); border: 1px solid var(--cp-line);
                                      border-radius: 20px; padding: 1.3rem 1.4rem; margin-top: .8rem;
-                                     box-shadow: 0 12px 40px rgba(139, 79, 224, .07); }
+                                     box-shadow: 0 12px 40px rgba(14, 159, 110, .07); }
 /* Botões principais com o degradê */
 [data-testid="stBaseButton-primary"] { background: var(--cp-grad); border: none; font-weight: 700;
-                                       box-shadow: 0 6px 18px rgba(139, 79, 224, .25); }
+                                       box-shadow: 0 6px 18px rgba(14, 159, 110, .25); }
 [data-testid="stBaseButton-primary"]:hover { filter: brightness(1.05); border: none; }
 [data-testid="stDownloadButton"] button { font-weight: 600; }
 /* Telemóvel */
@@ -51,6 +51,6 @@ HERO = """
 <div class="cp-hero">
   <div class="cp-eyebrow"><span class="dot"></span>Ativa · Ministério de Louvor</div>
   <h1>Cifra <span class="grad">Pronta</span></h1>
-  <p><b>Vamos criar a cifra de domingo.</b> Cria, arruma em blocos e transpõe as cifras do grupo, numa só página.</p>
+  <p><b>Vamos preparar o domingo.</b> Monta a setlist, cria e transpõe as cifras do grupo, numa só página.</p>
 </div>
 """

@@ -7,15 +7,15 @@ enableCORS = true
 [browser]
 gatherUsageStats = false
 
-# Estilo "Palco moderno" em versão clara: fundo claro, roxo-coral das luzes de palco.
+# Estilo "Palco moderno" em versão clara: fundo claro, verde-água.
 [theme]
 base = "light"
-primaryColor = "#8B4FE0"
-backgroundColor = "#FBFAFD"
-secondaryBackgroundColor = "#F3EFF9"
+primaryColor = "#0E9F6E"
+backgroundColor = "#F9FCFB"
+secondaryBackgroundColor = "#EEF6F3"
 textColor = "#1E1A26"
-linkColor = "#8B4FE0"
-borderColor = "#E6E0EF"
+linkColor = "#0E9F6E"
+borderColor = "#DDEBE6"
 showWidgetBorder = true
 baseRadius = "12px"
 buttonRadius = "12px"

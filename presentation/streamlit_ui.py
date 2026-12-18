@@ -81,10 +81,10 @@ def _fill_bpm(title: str, artist: str):
 
 TAP_TEMPO = """
 <div style="font-family:Inter,system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:10px;align-items:center">
-  <button id="tap" style="padding:10px 18px;border-radius:12px;border:none;background:linear-gradient(90deg,#8B4FE0,#FF6F61);
-          color:white;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(139,79,224,.25)">🥁 Toque aqui ao ritmo</button>
+  <button id="tap" style="padding:10px 18px;border-radius:12px;border:none;background:linear-gradient(90deg,#0E9F6E,#22B8CF);
+          color:white;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(14,159,110,.25)">🥁 Toque aqui ao ritmo</button>
   <span id="bpm" style="font-size:14px;color:#7A7287">Toque pelo menos 8 vezes, a acompanhar a música.</span>
-  <button id="reset" style="padding:6px 10px;border-radius:10px;border:1px solid #E6E0EF;background:white;
+  <button id="reset" style="padding:6px 10px;border-radius:10px;border:1px solid #DDEBE6;background:white;
           cursor:pointer">Recomeçar</button>
 </div>
 <script>
@@ -108,7 +108,7 @@ def run_app():
     st.set_page_config(page_title="Cifra Pronta · Ativa", page_icon="🎸", layout="centered")
     st.html(CSS)
     st.html(HERO)
-    create_tab, event_tab, standardize_tab, transpose_tab = st.tabs(["Criar cifra", "Setlist do evento", "Padronizar Word", "Transpor"])
+    event_tab, create_tab, standardize_tab, transpose_tab = st.tabs(["Setlist do evento", "Criar cifra", "Padronizar Word", "Transpor"])
     with transpose_tab:
         _transpose_tab()
     with create_tab:
