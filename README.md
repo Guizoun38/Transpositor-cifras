@@ -11,6 +11,7 @@ Aplicação Streamlit para transpor cifras em Word e PDF e converter entre acord
 - Processamento de corpo, tabelas, cabeçalhos e rodapés do Word por `run.text`.
 - PDFs com texto selecionável, preservando páginas e conteúdo não musical.
 - Deteção conservadora para proteger letras, secções, BPM e compasso.
+- Acordes na mesma linha da secção (`[Intro] G D Em C`), `Tom: G`, repetição de compasso `%` e compassos colados (`Dm///`).
 - O original nunca é alterado; é sempre produzida uma nova cópia.
 
 ## Arquitetura

@@ -5,7 +5,7 @@ from domain.errors import InvalidConversionRequestError
 from domain.models import ConversionMode
 from domain.music import (chord_to_nashville, is_chord_line,
                           is_nashville_line, is_original_key_metadata,
-                          nashville_to_chord, replace_key,
+                          nashville_to_chord, replace_key, split_section_label,
                           split_trailing_annotation, transpose_chord)
 
 
@@ -20,10 +20,13 @@ def validate_request(request: ConversionRequest):
 
 def convert_musical_text(text: str, request: ConversionRequest) -> str:
     validate_request(request)
-    if request.mode is not ConversionMode.CHORDS_TO_NASHVILLE and re.search(r"\bTom\s+", text, re.I):
+    if request.mode is not ConversionMode.CHORDS_TO_NASHVILLE and re.search(r"\bTom(?:\s*:\s*|\s+)[A-G]", text, re.I):
         if is_original_key_metadata(text):
             return text
         return replace_key(text, request.target_key)
+    label, text = split_section_label(text)
+    if label:
+        return label + convert_musical_text(text, request)
     chord_mode = request.mode in (ConversionMode.CHORDS_TO_CHORDS, ConversionMode.CHORDS_TO_NASHVILLE)
     if chord_mode and not is_chord_line(text):
         return text

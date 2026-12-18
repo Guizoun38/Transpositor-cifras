@@ -170,3 +170,42 @@ def test_nashville_degrees_with_structural_or_bass_slashes_convert(source, expec
 def test_intro_and_interlude_nashville_lines_convert_to_chords(source, expected):
     request = ConversionRequest(ConversionMode.NASHVILLE_TO_CHORDS, None, "C")
     assert convert_musical_text(source, request) == expected
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("[Intro] G D Em C", "[Intro] A E F#m D"),
+        ("[Intro] 2x", "[Intro] 2x"),
+        ("[Ponte] 2x", "[Ponte] 2x"),
+        ("[Refrão] A vida é bela", "[Refrão] A vida é bela"),
+        ("| G | % | D | % |", "| A | % | E | % |"),
+        ("| Dm/// | Am/// | Bb/// | C/// |", "| Em/// | Bm/// | C/// | D/// |"),
+        ("Tom: G", "Tom: A"),
+        ("Tom:G", "Tom:A"),
+        ("Tome a sua cruz", "Tome a sua cruz"),
+        ("Tom original: G", "Tom original: G"),
+    ],
+)
+def test_section_labels_repeats_compact_bars_and_key_colon(source, expected):
+    request = ConversionRequest(ConversionMode.CHORDS_TO_CHORDS, "G", "A")
+    assert convert_musical_text(source, request) == expected
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("[Intro] G D Em C", "[Intro] 1 5 6m 4"),
+        ("| G /// | % | D /// |", "| 1 /// | % | 5 /// |"),
+        ("| G/// | D/// |", "| 1/// | 5/// |"),
+    ],
+)
+def test_section_labels_and_repeats_convert_to_nashville(source, expected):
+    request = ConversionRequest(ConversionMode.CHORDS_TO_NASHVILLE, "G", None)
+    assert convert_musical_text(source, request) == expected
+
+
+@pytest.mark.parametrize("source", ["[Ponte] 2x", "[Refrão] 3ªx", "[Refrão][Interlude] 2x"])
+def test_section_repeat_markers_are_not_read_as_nashville(source):
+    request = ConversionRequest(ConversionMode.NASHVILLE_TO_CHORDS, None, "C")
+    assert convert_musical_text(source, request) == source
