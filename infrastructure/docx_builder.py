@@ -17,7 +17,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 from domain.column_break import choose_column_break
-from domain.sheet import Block, Song, song_map, without_annotations, without_lyric_annotations
+from domain.sheet import Block, Song, artist_line, song_map, without_annotations, without_lyric_annotations
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "modelo_cifra.docx"
 DYNAMICS_COLOR = RGBColor(0x77, 0x20, 0x6D)
@@ -156,7 +156,8 @@ def _write_header(document, section, song: Song):
     title.add_run(meta.title)
     line = _tight(header.add_paragraph(style="Normal"))
     line.add_run("Artista/Banda: ").bold = True
-    details = f"{meta.artist} - Tom {meta.original_key}" if meta.original_key else meta.artist
+    who = artist_line(meta.artist, meta.author)
+    details = f"{who} - Tom {meta.original_key}" if meta.original_key else who
     if meta.bpm:
         details += f"; Bpm {meta.bpm}"
     if meta.time_signature:
