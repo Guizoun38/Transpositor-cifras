@@ -13,7 +13,7 @@ from application.sheet_creation import (create_sheets, detect_key, learn_column_
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
-from domain.sheet import (SINGERS, SongMeta, artist_line, composer, same_person, chords_to_bars, guess_key, organize_blocks, parse_sheet_text, song_head,
+from domain.sheet import (SINGERS, SongMeta, artist_line, bars_with_notes, composer, same_person, chords_to_bars, guess_key, organize_blocks, parse_sheet_text, song_head,
                           song_to_text)
 from infrastructure.bpm_lookup import find_bpm, search_link
 from infrastructure.docx_fonts import use_calibri
@@ -34,7 +34,7 @@ SHEET_HELP = (
     "Ponha os acordes na linha de cima da letra. Um bloco igual a um anterior fica só com o título; "
     "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
     "Escreva ? a seguir a um acorde de que não tem a certeza (ex.: Am7?): a app avisa no ecrã. "
-    "Em qualquer bloco sem letra (Intro, Interlúdio, Vamp...), acordes soltos (A B C#m) passam a compassos: | A /// | B /// | C#m /// |. "
+    "Em qualquer bloco sem letra (Intro, Interlúdio, Vamp...), acordes soltos (A B C#m) passam a compassos: | A /// | B /// | C#m /// |. Notas de passagem (A E/G# F#m, D D4 D) ficam no compasso do acorde anterior: | A / E/G# / |. "
     "Medley: antes de cada música escreva uma linha com # e o nome, ex.: # Santidade. No Word, o nome "
     "fica a negrito e realçado a amarelo, e o título do ficheiro junta as músicas: Santidade + Primeira essência."
 )
@@ -192,8 +192,9 @@ def _show_files(files):
 
 
 def _use_standard_text(text: str, key: str, time_signature: str = "4/4"):
-    blocks = chords_to_bars(organize_blocks(parse_sheet_text(text, key)), time_signature or "4/4")
+    blocks, passing = bars_with_notes(organize_blocks(parse_sheet_text(text, key)), time_signature or "4/4")
     st.session_state.sheet_text = song_to_text(blocks)
+    st.session_state.passing_notes = passing
 
 
 def _create_tab():
@@ -234,6 +235,10 @@ def _create_tab():
         st.caption("Tirei do topo o título e o autor (não são um bloco): " + " · ".join(head))
     if text.strip():
         st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key, time_signature))
+        if st.session_state.get("passing_notes"):
+            st.info("Notas de passagem: pus " + ", ".join(st.session_state.passing_notes) + " no mesmo compasso do "
+                    "acorde anterior, na 2.ª metade (ex.: | A / E/G# / |). Se entrar noutro tempo, mude as / na caixa: "
+                    "no 2.º tempo | A E/G# // |, no 4.º tempo | A // E/G# |.")
     singers = _singer_picker("create", chords_key)
     if st.button("Criar cifras", type="primary"):
         try:

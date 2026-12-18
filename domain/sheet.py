@@ -4,7 +4,7 @@ import unicodedata
 from dataclasses import replace
 from dataclasses import dataclass, field
 
-from domain.music import is_chord_line, uses_flats
+from domain.music import NOTE_TO_SEMITONE, is_chord_line, parse_chord, uses_flats
 
 # Nomes de secções usados pelo grupo e pela MultiTracks (com sinónimos e os do Cifra Club).
 SECTION_NAMES = {
@@ -526,28 +526,119 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
 BEATS = {"2/4": 1, "3/4": 2, "4/4": 3, "6/8": 2, "12/8": 3}
 
 
-def bars_line(chords: list[str], time_signature: str = "4/4") -> str:
-    slashes = "/" * BEATS.get(time_signature.strip(), 3)
-    return "| " + " | ".join(f"{chord} {slashes}" for chord in chords) + " |"
+def _units(time_signature: str) -> int:
+    """Quantos sítios tem um compasso: o acorde e as barras. Em 4/4 "| A /// |" são 4."""
+    return BEATS.get(time_signature.strip(), 3) + 1
 
 
-def chords_to_bars(blocks: list[Block], time_signature: str = "4/4") -> list[Block]:
+def _bar(chords: list[tuple[str, int]]) -> str:
+    """[("A", 3), ("E/G#", 1)] -> "A // E/G#": cada acorde seguido das barras dos tempos que dura."""
+    return " ".join(chord + (" " + "/" * (length - 1) if length > 1 else "") for chord, length in chords)
+
+
+def split_bar(chords: list[str], time_signature: str = "4/4") -> str:
+    """Os acordes de um só compasso, repartidos pelos tempos.
+
+    1 acorde: "A ///"; 2 acordes: metade e metade ("A / E/G# /"); em 3/4 "A / E/G#";
+    3 acordes em 4/4: "A / B C"; tantos acordes como tempos: um por tempo.
+    """
+    units = _units(time_signature)
+    chords = chords[:units]
+    if len(chords) == 1:
+        return _bar([(chords[0], units)])
+    first = units - (len(chords) - 1) if len(chords) > 2 else (units + 1) // 2
+    lengths = [first] + [1] * (len(chords) - 1) if len(chords) > 2 else [first, units - first]
+    return _bar(list(zip(chords, lengths)))
+
+
+def _pitch(note: str | None):
+    return NOTE_TO_SEMITONE.get(note) if note else None
+
+
+def _chord_parts(chord: str):
+    try:
+        root, suffix, bass = parse_chord(chord.rstrip("?"))
+    except Exception:  # não é um acorde (ex.: "2x")
+        return None
+    return _pitch(root), suffix, _pitch(bass) if bass else _pitch(root)
+
+
+def _step(a: int, b: int) -> int:
+    """Distância mais curta de a até b, com sinal (em meios-tons)."""
+    return (b - a + 6) % 12 - 6
+
+
+def is_passing(previous: str, chord: str, following: str | None) -> bool:
+    """Nota de passagem: um acorde curto que liga dois acordes.
+
+    - baixo que anda por graus: A  E/G#  F#m (Lá, Sol#, Fá#) ou Fm  Eb/G  Bb;
+    - o mesmo acorde com uma nota a mais (sus/4/9) que volta ao acorde: D  D4  D.
+    """
+    before, now, after = _chord_parts(previous), _chord_parts(chord), _chord_parts(following) if following else None
+    if not before or not now:
+        return False
+    if "/" in chord and after:
+        first, second = _step(before[2], now[2]), _step(now[2], after[2])
+        return 0 < abs(first) <= 2 and 0 < abs(second) <= 3 and (first > 0) == (second > 0)
+    same_root = now[0] == before[0] and now[1] != before[1]
+    return same_root and bool(re.search(r"sus|4|9|add", now[1])) and not re.search(r"sus|4|9|add", before[1])
+
+
+def bars_line(chords: list[str], time_signature: str = "4/4", passing: list[str] | None = None) -> str:
+    """Acordes soltos -> compassos. Um acorde por compasso, mas a nota de passagem fica no compasso do
+    acorde anterior, na segunda metade: A E/G# F#m -> | A / E/G# / | F#m /// |."""
+    bars: list[list[str]] = []
+    for index, chord in enumerate(chords):
+        following = chords[index + 1] if index + 1 < len(chords) else None
+        if bars and len(bars[-1]) == 1 and is_passing(bars[-1][0], chord, following):
+            bars[-1].append(chord)
+            if passing is not None:
+                passing.append(chord)
+        else:
+            bars.append([chord])
+    return "| " + " | ".join(split_bar(bar, time_signature) for bar in bars) + " |"
+
+
+def _normalise_bars(text: str, time_signature: str) -> str:
+    """"| A E/G# | F#m |" (sem as barras dos tempos) -> "| A / E/G# / | F#m /// |". Compassos já com / ficam."""
+    inner = text.strip().strip("|")
+    bars = [bar.split() for bar in inner.split("|")]
+    if any(not _chord_parts(token) for bar in bars for token in bar):  # já tem tempos, %, 2x...
+        return text
+    return "| " + " | ".join(split_bar(bar, time_signature) for bar in bars if bar) + " |"
+
+
+def _bar_tokens(line: Line) -> list[str]:
+    tokens = [token.strip("()") for token in _chord_tokens(line)]
+    return [token for token in tokens if token and _chord_parts(token)]
+
+
+def bars_with_notes(blocks: list[Block], time_signature: str = "4/4") -> tuple[list[Block], list[str]]:
     """Regra do Gui: qualquer bloco sem letra (Intro, Interlúdio, Vamp, Instrumental...) vai em compassos.
 
-    Os acordes soltos passam a compassos: A B -> | A /// | B /// |.
+    Devolve também as notas de passagem que a app encontrou, para as mostrar no ecrã a confirmar.
     """
-    result = []
+    result, notes = [], []
     for block in blocks:
         if block.lines and not _has_lyrics(block):
             lines = []
             for line in block.lines:
-                tokens = _chord_tokens(line)
-                if line.kind == "chords" and "|" not in line.text and tokens:
-                    line = Line("chords", bars_line(tokens, time_signature), line.unsure)
+                tokens = _bar_tokens(line) if line.kind == "chords" else []
+                if tokens and "|" not in line.text:
+                    passing: list[str] = []
+                    line = Line("chords", bars_line(tokens, time_signature, passing), line.unsure)
+                    notes.extend(f"{chord} em {block.title}" for chord in passing)
+                elif tokens and "|" in line.text:
+                    line = Line("chords", _normalise_bars(without_annotations(line.text), time_signature), line.unsure)
                 lines.append(line)
             block = replace(block, lines=lines)
         result.append(block)
-    return result
+    return result, notes
+
+
+def chords_to_bars(blocks: list[Block], time_signature: str = "4/4") -> list[Block]:
+    """Os blocos sem letra em compassos: A B -> | A /// | B /// |."""
+    return bars_with_notes(blocks, time_signature)[0]
 
 
 def song_map(blocks: list[Block]) -> str:
