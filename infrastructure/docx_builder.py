@@ -1,31 +1,38 @@
-"""Gera a cifra em Word no padrão do grupo: A4, duas colunas, uma só página."""
+"""Gera a cifra em Word no padrão do grupo, a partir do modelo tirado das cifras do Gui.
+
+O modelo (assets/modelo_cifra.docx) traz os estilos dele: "Título" no cabeçalho,
+"Notas" para os acordes, "Letra" para a letra, "Indicacoes" para as anotações de
+dinâmica e "Nota Rodape" para a legenda. A cifra fica sempre numa só página.
+"""
 import io
 import math
-import re
 from dataclasses import dataclass
+from pathlib import Path
 
 from docx import Document
-from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_COLOR_INDEX
 from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Cm, Pt, RGBColor
+from docx.shared import Pt, RGBColor
 
-from domain.sheet import Block, Song
+from domain.sheet import Block, Song, without_annotations, without_lyric_annotations
 
-CHORD_COLOR = RGBColor(0xBF, 0x4E, 0x14)
-DYNAMICS_COLOR = RGBColor(0x70, 0x30, 0xA0)
-FONT = "Calibri"
-FONT_SIZES = (12, 11.5, 11, 10.5, 10, 9.5, 9)  # 9 pt é o mínimo: abaixo disso fica difícil de ler
-PAGE_W, PAGE_H = 21.0, 29.7
-MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM, COLUMN_GAP = 1.3, 3.0, 1.9, 1.0
+TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "modelo_cifra.docx"
+DYNAMICS_COLOR = RGBColor(0x77, 0x20, 0x6D)
+# Tamanhos das cifras do Gui: acordes e letra 10 pt, títulos dos blocos 11 pt.
+# Só se encolhe para caber numa página, e nunca abaixo de 9 pt.
+FONT_SIZES = (10, 9.5, 9)
 LEGEND = [
-    "*Roxo – Indicações da dinâmica da música (1ªx = Primeira vez; Se aplica a todos os números que têm esse sinal logo após)",
-    "*|///| - Compasso",
-    "*/ - Tempo do compasso",
+    ("*", "Roxo – Indicações da dinâmica da música (1ªx = Primeira vez; Se aplica a todos os números que têm esse sinal logo após)"),
+    ("", "*|///| - Compasso"),
+    ("", "*/ - Tempo do compasso"),
 ]
 CM_TO_PT = 28.3465
+# Área útil real: o cabeçalho (4 linhas) e o rodapé (3 linhas) empurram o texto
+# para lá das margens do modelo.
+BODY_HEIGHT_CM = 29.7 - 3.3 - 1.8
+TAB_CHARS = 6
 
 
 @dataclass
@@ -34,21 +41,31 @@ class BuildReport:
     fits_one_page: bool
 
 
+def _column_width_pt() -> float:
+    return (21.0 - 1.9 - 1.9 - 1.25) / 2 * CM_TO_PT
+
+
+def _visible_length(text: str) -> int:
+    return len(text.replace("\t", " " * TAB_CHARS))
+
+
 def _block_height(block: Block, size: float, chars_per_line: int) -> float:
-    line = size * 1.22
+    lyric_line = size * 1.22 * 1.15
+    chord_line = size * 1.22
     height = (size + 1) * 1.22 + size * 0.7
     for item in block.lines:
         if item.kind == "note":
             continue
-        rows = 1 if item.kind == "chords" else max(1, math.ceil(len(item.text) / chars_per_line))
-        height += rows * line
+        if item.kind == "chords":
+            height += chord_line
+        else:
+            height += max(1, math.ceil(_visible_length(item.text) / chars_per_line)) * lyric_line
     return height
 
 
 def fits_one_page(blocks: list[Block], size: float) -> bool:
-    column_height = (PAGE_H - MARGIN_TOP - MARGIN_BOTTOM) * CM_TO_PT * 0.95
-    column_width = (PAGE_W - 2 * MARGIN_X - COLUMN_GAP) / 2 * CM_TO_PT
-    chars_per_line = int(column_width / (size * 0.47))
+    column_height = BODY_HEIGHT_CM * CM_TO_PT * 0.95
+    chars_per_line = int(_column_width_pt() / (size * 0.47))
     column, used = 0, 0.0
     for block in blocks:
         height = _block_height(block, size, chars_per_line)
@@ -69,22 +86,6 @@ def choose_font_size(blocks: list[Block]) -> BuildReport:
     return BuildReport(FONT_SIZES[-1], False)
 
 
-def _style(document, name, size, color=None, bold=False):
-    styles = document.styles
-    style = styles[name] if name in [s.name for s in styles] else styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
-    style.base_style = styles["Normal"]
-    style.font.name = FONT
-    style.element.get_or_add_rPr().get_or_add_rFonts().set(qn("w:eastAsia"), FONT)
-    style.font.size = Pt(size)
-    style.font.bold = bold
-    if color is not None:
-        style.font.color.rgb = color
-    style.paragraph_format.space_before = Pt(0)
-    style.paragraph_format.space_after = Pt(0)
-    style.paragraph_format.line_spacing = 1.0
-    return style
-
-
 def _add_hyperlink(paragraph, url, text):
     rel_id = paragraph.part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
     link = OxmlElement("w:hyperlink")
@@ -93,11 +94,7 @@ def _add_hyperlink(paragraph, url, text):
     props = OxmlElement("w:rPr")
     style = OxmlElement("w:rStyle")
     style.set(qn("w:val"), "Hyperlink")
-    color = OxmlElement("w:color")
-    color.set(qn("w:val"), "0563C1")
-    underline = OxmlElement("w:u")
-    underline.set(qn("w:val"), "single")
-    props.extend([style, color, underline])
+    props.append(style)
     run.append(props)
     text_el = OxmlElement("w:t")
     text_el.text = text
@@ -106,93 +103,74 @@ def _add_hyperlink(paragraph, url, text):
     paragraph._p.append(link)
 
 
-def _write_header(section, song: Song):
+def _tight(paragraph):
+    paragraph.paragraph_format.space_before = Pt(0)
+    paragraph.paragraph_format.space_after = Pt(0)
+    return paragraph
+
+
+def _write_header(document, section, song: Song):
     meta = song.meta
     header = section.header
-    first = header.paragraphs[0]
-    title = first.add_run(meta.title)
-    title.bold = True
-    title.font.size = Pt(16)
-    line = header.add_paragraph()
+    title = _tight(header.paragraphs[0])
+    title.style = document.styles["Título"]
+    title.add_run(meta.title)
+    line = _tight(header.add_paragraph(style="Normal"))
     line.add_run("Artista/Banda: ").bold = True
-    details = f"{meta.artist} – Tom {meta.original_key}" if meta.original_key else meta.artist
+    details = f"{meta.artist} - Tom {meta.original_key}" if meta.original_key else meta.artist
     if meta.bpm:
         details += f"; Bpm {meta.bpm}"
     if meta.time_signature:
         details += f"; {meta.time_signature}"
     line.add_run(details).italic = True
-    link = header.add_paragraph()
+    link = _tight(header.add_paragraph(style="Normal"))
     link.add_run("Link: ").bold = True
     if meta.link:
         _add_hyperlink(link, meta.link, "Botão para link da música")
-    singer = header.add_paragraph()
+    singer = _tight(header.add_paragraph(style="Normal"))
     singer.add_run(f"{meta.singer} – ").bold = True
     key = singer.add_run(f"Tom {meta.singer_key}")
     key.bold = True
     key.font.highlight_color = WD_COLOR_INDEX.YELLOW
-    for paragraph in header.paragraphs:
-        paragraph.paragraph_format.space_after = Pt(0)
 
 
-def _write_footer(section):
+def _write_footer(document, section):
     footer = section.footer
-    lines = LEGEND
-    for index, text in enumerate(lines):
+    for index, (star, text) in enumerate(LEGEND):
         paragraph = footer.paragraphs[0] if index == 0 else footer.add_paragraph()
-        paragraph.paragraph_format.space_after = Pt(0)
-        run = paragraph.add_run(text)
-        run.italic = True
-        run.font.size = Pt(7.5)
-        if text.startswith("*Roxo"):
-            run.font.color.rgb = DYNAMICS_COLOR
-
-
-ANNOTATION_RE = re.compile(r"\s*\([^)]*\)")
-
-
-def without_annotations(text: str) -> str:
-    """Por agora o grupo não usa anotações de dinâmica na cifra: ficam de fora do Word.
-
-    Quando voltarem a ser usadas, devem ir no bloco certo, com a letra e a cor roxa da legenda do rodapé.
-    """
-    return ANNOTATION_RE.sub("", text).rstrip()
+        paragraph.style = document.styles["Nota Rodape"]
+        _tight(paragraph)
+        if star:
+            paragraph.add_run(star)
+            paragraph.add_run(text).font.color.rgb = DYNAMICS_COLOR
+        else:
+            paragraph.add_run(text)
 
 
 def build_sheet_docx(song: Song) -> tuple[bytes, BuildReport]:
     report = choose_font_size(song.blocks)
     size = report.font_size
-    document = Document()
+    document = Document(str(TEMPLATE))
     section = document.sections[0]
-    section.page_width, section.page_height = Cm(PAGE_W), Cm(PAGE_H)
-    section.left_margin = section.right_margin = Cm(MARGIN_X)
-    section.top_margin, section.bottom_margin = Cm(MARGIN_TOP), Cm(MARGIN_BOTTOM)
-    section.header_distance, section.footer_distance = Cm(0.8), Cm(0.5)
-    columns = section._sectPr.find(qn("w:cols"))
-    if columns is None:
-        columns = OxmlElement("w:cols")
-        section._sectPr.append(columns)
-    columns.set(qn("w:num"), "2")
-    columns.set(qn("w:space"), str(int(COLUMN_GAP * 567)))
-    _style(document, "Normal", size)
-    _style(document, "Secção", size + 1, bold=True)
-    _style(document, "Notas", size, CHORD_COLOR)
-    _style(document, "Letra", size, RGBColor(0, 0, 0))
-    _write_header(section, song)
-    _write_footer(section)
-    body = document.paragraphs[0] if document.paragraphs else None
+    for name in ("Notas", "Letra"):
+        document.styles[name].font.size = Pt(size)
+    _write_header(document, section, song)
+    _write_footer(document, section)
     for index, block in enumerate(song.blocks):
-        title = body if (index == 0 and body is not None) else document.add_paragraph()
-        title.style = document.styles["Secção"]
+        title = document.add_paragraph(style="Normal")
+        _tight(title)
         if index:
             title.paragraph_format.space_before = Pt(size * 0.7)
-        title.add_run(block.title)
+        run = title.add_run(block.title)
+        run.bold = True
+        run.font.size = Pt(size + 1)
         paragraphs = [title]
         for line in block.lines:
             if line.kind == "note":
                 continue
             style = "Notas" if line.kind == "chords" else "Letra"
-            paragraph = document.add_paragraph(style=style)
-            paragraph.add_run(without_annotations(line.text) if line.kind == "chords" else line.text)
+            paragraph = _tight(document.add_paragraph(style=style))
+            paragraph.add_run(without_annotations(line.text) if line.kind == "chords" else without_lyric_annotations(line.text))
             paragraphs.append(paragraph)
         for paragraph in paragraphs[:-1]:
             paragraph.paragraph_format.keep_with_next = True

@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from application.models import ConversionRequest
-from application.sheet_creation import create_sheets, read_existing_docx, standardize_docx
+from application.sheet_creation import create_sheets, detect_key, read_existing_docx, standardize_docx
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
@@ -16,6 +16,9 @@ LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.NASHVILLE_TO_CHORDS: "Nashville para acordes"}
 OTHER_SINGER = "Outra pessoa…"
 SHEET_HELP = (
+    "Pode colar o texto copiado do Cifra Club: as linhas de tablatura e de créditos saem sozinhas. "
+    "Se não houver nomes de blocos, a app separa pelas linhas em branco e adivinha os nomes "
+    "(Intro, Verso, Pré-Refrão, Refrão, Ponte, Interlúdio...), e avisa para confirmar. "
     "Escreva cada bloco com o nome entre parênteses retos, por exemplo [Verso], [Refrão] 2x. "
     "Ponha os acordes na linha de cima da letra. Um bloco igual a um anterior fica só com o título; "
     "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
@@ -106,9 +109,12 @@ def _create_tab():
     original_key = columns[0].selectbox("Tom original", [""] + TONES)
     bpm = columns[1].text_input("Bpm")
     time_signature = columns[2].text_input("Compasso", "4/4")
-    link = st.text_input("Link da música (YouTube, Spotify…)")
+    link = st.text_input("Link da música (YouTube, Spotify…) – obrigatório")
     chords_key = st.selectbox("Em que tom estão os acordes que vai colar?", TONES, index=TONES.index("C"))
     text = st.text_area("Letra com acordes", height=380, key="sheet_text", help=SHEET_HELP)
+    found_key = detect_key(text)
+    if found_key and found_key != chords_key:
+        st.warning(f"O texto diz 'Tom: {found_key}'. Confirme o tom dos acordes acima.")
     if text.strip():
         st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key))
     singers = _singer_picker("create", chords_key)
@@ -127,6 +133,7 @@ def _standardize_tab():
     uploaded = st.file_uploader("Cifra em Word", type=["docx"], key="standardize_upload")
     if uploaded is None:
         return
+    link = st.text_input("Link da música (se o Word ainda não tiver)", key="standardize_link")
     try:
         meta, _, chords_key = read_existing_docx(uploaded.getvalue())
     except Exception as exc:  # documento que o python-docx não consegue abrir
@@ -138,7 +145,9 @@ def _standardize_tab():
     singers = _singer_picker("standardize", chords_key or "C")
     if st.button("Padronizar", type="primary"):
         try:
-            st.session_state.standardized = standardize_docx(uploaded.getvalue(), singers or None)
+            st.session_state.standardized = standardize_docx(uploaded.getvalue(), singers or None, link)
+            if not (link.strip() or meta.link):
+                st.warning("Este Word não tem link da música. Cole-o acima e volte a padronizar.")
         except ValueError as exc:
             st.error(str(exc))
     if st.session_state.get("standardized"):

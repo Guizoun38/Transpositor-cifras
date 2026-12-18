@@ -53,10 +53,13 @@ def _filename(meta: SongMeta, singer: str, key: str) -> str:
     return f"{safe}.docx"
 
 
-def create_sheets(meta: SongMeta, text: str, chords_key: str, singers: list[tuple[str, str]]) -> list[SheetFile]:
+def create_sheets(meta: SongMeta, text: str, chords_key: str, singers: list[tuple[str, str]],
+                  require_link: bool = True) -> list[SheetFile]:
     """Uma cifra por pessoa que canta, cada uma no seu tom, sempre numa só página."""
     if not meta.title.strip():
         raise InvalidConversionRequestError("Indique o nome da música.")
+    if require_link and not meta.link.strip():
+        raise InvalidConversionRequestError("Ponha o link da música (YouTube, Spotify...). É obrigatório.")
     if not text.strip():
         raise InvalidConversionRequestError("Cole a letra com os acordes.")
     if not singers:
@@ -102,9 +105,18 @@ def read_existing_docx(file_data: bytes) -> tuple[SongMeta, str, str]:
     return meta, "\n".join(lines), chords_key or meta.original_key
 
 
-def standardize_docx(file_data: bytes, singers: list[tuple[str, str]] | None = None) -> list[SheetFile]:
+def detect_key(text: str) -> str | None:
+    """O Cifra Club escreve 'Tom: G' no início da cifra."""
+    match = re.search(rf"^\s*Tom\s*:\s*{KEY}\s*$", text, re.IGNORECASE | re.MULTILINE)
+    return match.group(1) if match else None
+
+
+def standardize_docx(file_data: bytes, singers: list[tuple[str, str]] | None = None,
+                     link: str = "") -> list[SheetFile]:
     meta, text, chords_key = read_existing_docx(file_data)
+    if link.strip():
+        meta.link = link.strip()
     if not chords_key:
         raise InvalidConversionRequestError("Não encontrei o tom no cabeçalho (ex.: 'Ap Daniela – Tom F').")
     singers = singers or [(meta.singer, chords_key)]
-    return create_sheets(meta, text, chords_key, singers)
+    return create_sheets(meta, text, chords_key, singers, require_link=False)
