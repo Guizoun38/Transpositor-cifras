@@ -59,8 +59,15 @@ jobs:
         run: |
           mkdir -p trabalho/"Cifras Acordes"
           rclone copy "$PASTA/Cifras Acordes" trabalho/"Cifras Acordes" --include "*.docx" --include "*.pdf" --max-depth 1
+          rclone lsjson "$PASTA/$EXCEL" 2>/dev/null | python3 ferramentas/estado_excel.py > antes.txt || true
           rclone copyto "$PASTA/$EXCEL" "trabalho/$EXCEL" 2>/dev/null || true
           python3 ferramentas/atualizar_excel_setlist.py "trabalho/Cifras Acordes" trabalho
+          # Proteção: se alguém gravou o Excel entretanto, não o substitui (tenta outra vez na hora seguinte).
+          rclone lsjson "$PASTA/$EXCEL" 2>/dev/null | python3 ferramentas/estado_excel.py > agora.txt || true
+          if ! cmp -s antes.txt agora.txt; then
+            echo "::warning::Alguém mexeu no Excel enquanto era atualizado. Fica para a próxima hora."
+            exit 0
+          fi
           rclone copyto "trabalho/$EXCEL" "$PASTA/$EXCEL"
       - name: Guardar o token renovado
         if: steps.config.outputs.ok == 'sim' && env.TEM_PAT == 'true'
