@@ -16,6 +16,7 @@ from domain.music import TONES
 from domain.sheet import SINGERS, SongMeta, guess_key, organize_blocks, parse_sheet_text, song_head, song_to_text
 from infrastructure.bpm_lookup import find_bpm, search_link
 from infrastructure.word_to_pdf import docx_to_pdf
+from presentation.style import CSS, HERO
 
 LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.CHORDS_TO_NASHVILLE: "Acordes para Nashville",
@@ -79,11 +80,11 @@ def _fill_bpm(title: str, artist: str):
 
 
 TAP_TEMPO = """
-<div style="font-family:sans-serif;display:flex;gap:12px;align-items:center">
-  <button id="tap" style="padding:10px 18px;border-radius:8px;border:1px solid #77206D;background:#77206D;
-          color:white;font-size:15px;cursor:pointer">🥁 Toque aqui ao ritmo</button>
-  <span id="bpm" style="font-size:15px;color:#333">Toque pelo menos 8 vezes, a acompanhar a música.</span>
-  <button id="reset" style="padding:6px 10px;border-radius:8px;border:1px solid #ccc;background:white;
+<div style="font-family:Inter,system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+  <button id="tap" style="padding:10px 18px;border-radius:12px;border:none;background:linear-gradient(90deg,#8B4FE0,#FF6F61);
+          color:white;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 6px 18px rgba(139,79,224,.25)">🥁 Toque aqui ao ritmo</button>
+  <span id="bpm" style="font-size:14px;color:#7A7287">Toque pelo menos 8 vezes, a acompanhar a música.</span>
+  <button id="reset" style="padding:6px 10px;border-radius:10px;border:1px solid #E6E0EF;background:white;
           cursor:pointer">Recomeçar</button>
 </div>
 <script>
@@ -104,9 +105,9 @@ TAP_TEMPO = """
 
 
 def run_app():
-    st.set_page_config(page_title="Cifra Pronta", page_icon="🎸")
-    st.title("🎸 Cifra Pronta")
-    st.caption("Cria, arruma em blocos e transpõe as cifras do grupo, no padrão e numa só página.")
+    st.set_page_config(page_title="Cifra Pronta · Ativa", page_icon="🎸", layout="centered")
+    st.html(CSS)
+    st.html(HERO)
     create_tab, event_tab, standardize_tab, transpose_tab = st.tabs(["Criar cifra", "Setlist do evento", "Padronizar Word", "Transpor"])
     with transpose_tab:
         _transpose_tab()
@@ -191,7 +192,7 @@ def _create_tab():
     title = columns[0].text_input("Nome da música")
     artist = columns[1].text_input("Artista/Banda")
     columns = st.columns(3)
-    original_key = columns[0].selectbox("Tom original", [""] + TONES)
+    original_key = columns[0].selectbox("Tom original", [""] + TONES, placeholder="Escolha o tom") or ""
     _fill_bpm(title, artist)
     bpm = columns[1].text_input("Bpm", key="create_bpm")
     time_signature = columns[2].text_input("Compasso", "4/4")
