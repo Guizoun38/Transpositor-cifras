@@ -347,11 +347,34 @@ def _has_lyrics(block: Block) -> bool:
     return any(line.kind == "lyrics" for line in block.lines)
 
 
+def _chord_tokens(line: Line) -> list[str]:
+    return without_annotations(line.text).replace("|", " ").split()
+
+
+def _is_small_variation(previous: Block, block: Block) -> bool:
+    """Mesma letra e os mesmos acordes, só com um acorde a mais no fim de alguma linha (ex.: o acorde final)."""
+    if _lyrics_key(previous) != _lyrics_key(block) or previous.signature() == block.signature():
+        return False
+    old = [line for line in previous.lines if line.kind == "chords"]
+    new = [line for line in block.lines if line.kind == "chords"]
+    if len(old) != len(new):
+        return False
+    extra = 0
+    for old_line, new_line in zip(old, new):
+        before, after = _chord_tokens(old_line), _chord_tokens(new_line)
+        if after[:len(before)] != before:
+            return False
+        extra += len(after) - len(before)
+    return extra <= 2
+
+
 def fix_common_mistakes(blocks: list[Block]) -> list[Block]:
     """Erros que o Cifra Club e as cifras antigas costumam ter.
 
     - Um verso novo, com acordes que nenhum verso teve, depois de pelo menos dois refrões, é a Ponte.
     - Um bloco que é outro bloco tocado duas vezes seguidas (o "Refrão Final") fica só o título com 2x.
+    - O mesmo bloco com um ou dois acordes a mais no fim (ex.: o acorde que fecha a música) é uma
+      repetição: fica só o título.
     - Um bloco de letra escrito só com os compassos (ex.: [Pré-Refrão] | B /// | D#m /// |), quando esse
       bloco já apareceu com letra, é o mesmo bloco: fica só o título.
     Tudo o que é mudado fica como dúvida para confirmar.
@@ -373,6 +396,10 @@ def fix_common_mistakes(blocks: list[Block]) -> list[Block]:
             with_lyrics = same_name or with_lyrics
             if with_lyrics:
                 block = Block(with_lyrics[-1].name, block.repeat, block.note, list(with_lyrics[-1].lines), True)
+        for previous in earlier:
+            if _has_lyrics(block) and _is_small_variation(previous, block):
+                block = Block(previous.name, block.repeat, block.note, list(previous.lines), True)
+                break
         signature = block.signature()
         for previous in earlier:
             half = previous.signature()
