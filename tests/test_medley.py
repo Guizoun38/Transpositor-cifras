@@ -48,3 +48,10 @@ def test_instrumental_chords_become_bars():
     assert bars[0].lines[0].text == "| A /// | B /// | G#7 /// | C#m /// |"
     assert bars[1].lines[0].text.split() == ["A", "B"]
     assert chords_to_bars(blocks, "6/8")[0].lines[0].text.startswith("| A // |")
+
+
+def test_any_block_without_lyrics_becomes_bars():
+    blocks = parse_sheet_text("[Verso]\nA  B\nLetra aqui\n[Ponte]\nC#m  A  E  B", "E")
+    bars = chords_to_bars(blocks, "4/4")
+    assert bars[1].lines[0].text == "| C#m /// | A /// | E /// | B /// |"
+    assert bars[0].lines[0].text.split() == ["A", "B"]

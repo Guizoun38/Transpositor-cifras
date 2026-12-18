@@ -487,7 +487,6 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
     return result
 
 
-INSTRUMENTAL_SECTIONS = {"Intro", "Instrumental", "Interlúdio", "Solo", "Turnaround", "Vamp", "Final"}
 # Barras de cada compasso depois do acorde, como nas cifras do Gui: em 4/4 "| A /// |".
 BEATS = {"2/4": 1, "3/4": 2, "4/4": 3, "6/8": 2, "12/8": 3}
 
@@ -498,10 +497,13 @@ def bars_line(chords: list[str], time_signature: str = "4/4") -> str:
 
 
 def chords_to_bars(blocks: list[Block], time_signature: str = "4/4") -> list[Block]:
-    """Nos blocos instrumentais (sem letra), os acordes soltos passam a compassos: A B -> | A /// | B /// |."""
+    """Regra do Gui: qualquer bloco sem letra (Intro, Interlúdio, Vamp, Instrumental...) vai em compassos.
+
+    Os acordes soltos passam a compassos: A B -> | A /// | B /// |.
+    """
     result = []
     for block in blocks:
-        if base_name(block.name) in INSTRUMENTAL_SECTIONS and block.lines and not _has_lyrics(block):
+        if block.lines and not _has_lyrics(block):
             lines = []
             for line in block.lines:
                 tokens = _chord_tokens(line)

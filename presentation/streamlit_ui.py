@@ -34,7 +34,7 @@ SHEET_HELP = (
     "Ponha os acordes na linha de cima da letra. Um bloco igual a um anterior fica só com o título; "
     "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
     "Escreva ? a seguir a um acorde de que não tem a certeza (ex.: Am7?): a app avisa no ecrã. "
-    "Nos blocos instrumentais, acordes soltos (A B C#m) passam a compassos: | A /// | B /// | C#m /// |. "
+    "Em qualquer bloco sem letra (Intro, Interlúdio, Vamp...), acordes soltos (A B C#m) passam a compassos: | A /// | B /// | C#m /// |. "
     "Medley: antes de cada música escreva uma linha com # e o nome, ex.: # Santidade. No Word, o nome "
     "fica a negrito e realçado a amarelo, e o título do ficheiro junta as músicas: Santidade + Primeira essência."
 )
