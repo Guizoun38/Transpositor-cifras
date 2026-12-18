@@ -1,11 +1,13 @@
-# Atualiza o Excel "Setlist e Cifras.xlsx" no OneDrive do Gui, de hora a hora, sem precisar do PC ligado.
+# Atualiza o Excel "Setlist e Cifras.xlsx" no OneDrive do Gui, de 15 em 15 minutos, sem precisar do PC ligado.
 # Precisa do segredo RCLONE_CONF (configuração do rclone com o OneDrive). Sem ele, não faz nada.
 # O segredo GH_PAT (opcional) deixa guardar o token renovado, para o acesso não caducar.
 name: Atualizar Excel da setlist
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    # O GitHub às vezes salta corridas agendadas; de 15 em 15 minutos, mesmo que salte uma, a seguinte apanha.
+    # Sem cifras novas a corrida acaba em segundos e não muda nada.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       forcar:

@@ -277,12 +277,13 @@ def _standardize_tab():
         _show_files(st.session_state.standardized)
 
 
-@st.cache_data(show_spinner=False, ttl=600)
+# 5 minutos: as cifras novas aparecem sozinhas pouco depois de o robô do GitHub as publicar.
+@st.cache_data(show_spinner=False, ttl=300)
 def _package() -> bytes:
     return download_package()
 
 
-@st.cache_data(show_spinner=False, ttl=600, max_entries=3)
+@st.cache_data(show_spinner=False, ttl=300, max_entries=3)
 def _catalog(password: str):
     return open_package(_package(), password)
 
@@ -347,7 +348,13 @@ def _event_from_catalog():
     labels = {f"{e['song']} — {e['who']} (Tom {e['key']})": e for e in entries if e["word"] in files}
     chosen = st.multiselect("Músicas (escreva para procurar; a ordem é a da escolha)", list(labels),
                             key="event_songs", placeholder="Escolha as músicas")
-    st.caption(f"{len(labels)} cifras no catálogo do grupo.")
+    columns = st.columns([3, 1])
+    columns[0].caption(f"{len(labels)} cifras no catálogo do grupo. A lista atualiza-se sozinha "
+                       "(as cifras novas da pasta aparecem em menos de meia hora).")
+    if columns[1].button("🔄 Atualizar lista", key="refresh_catalog"):
+        _package.clear()
+        _catalog.clear()
+        st.rerun()
     date, name, kind = _event_header()
     if not chosen:
         return
