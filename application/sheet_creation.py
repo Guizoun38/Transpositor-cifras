@@ -120,3 +120,28 @@ def standardize_docx(file_data: bytes, singers: list[tuple[str, str]] | None = N
         raise InvalidConversionRequestError("Não encontrei o tom no cabeçalho (ex.: 'Ap Daniela – Tom F').")
     singers = singers or [(meta.singer, chords_key)]
     return create_sheets(meta, text, chords_key, singers, require_link=False)
+
+
+def learn_column_break(file_data: bytes):
+    """Vê onde o Gui mudou de coluna num Word dele e devolve isso como exemplo para a app aprender."""
+    from docx import Document
+    from domain.column_break import example_from_blocks
+    from infrastructure.docx_builder import FONT_SIZES, block_heights, column_capacity
+    document = Document(io.BytesIO(file_data))
+    labels, break_index = 0, None
+    for paragraph in document.paragraphs:
+        starts_block = paragraph.text.strip().startswith("[")
+        has_break = 'w:type="column"' in paragraph._p.xml
+        if has_break and break_index is None:
+            break_index = labels
+        if starts_block:
+            labels += 1
+    if not break_index:
+        return None
+    meta, text, chords_key = read_existing_docx(file_data)
+    blocks = parse_sheet_text(text, chords_key)
+    if break_index >= len(blocks):
+        return None
+    names = [block.name for block in blocks]
+    return example_from_blocks(meta.title, names, block_heights(blocks, FONT_SIZES[0]),
+                               column_capacity(blocks, with_map=False), break_index)

@@ -5,7 +5,8 @@ from pathlib import Path
 import streamlit as st
 
 from application.models import ConversionRequest
-from application.sheet_creation import create_sheets, detect_key, read_existing_docx, standardize_docx
+from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_existing_docx,
+                                        standardize_docx)
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
@@ -85,6 +86,8 @@ def _show_files(files):
         else:
             st.warning(message + ". Não cabe numa página sem ficar pequena demais: "
                        "junte blocos repetidos (só o título, ex.: [Refrão] 2x) ou corte linhas.")
+        if item.report.column_break_before:
+            st.caption(f"A coluna 2 começa em {item.report.column_break_before}.")
         if item.doubts:
             st.info("Convém confirmar: " + "; ".join(item.doubts) + ".")
         st.download_button(f"Descarregar {item.filename}", item.data, item.filename, key=f"dl_{item.filename}")
@@ -141,6 +144,10 @@ def _standardize_tab():
         return
     st.info(f"Encontrei: {meta.title or 'sem título'} · {meta.artist or 'sem artista'} · "
             f"{meta.singer or 'sem nome de quem canta'} – Tom {chords_key or '?'}")
+    example = learn_column_break(uploaded.getvalue())
+    if example:
+        st.caption(f"Neste Word mudaste de coluna antes de [{example.after}], com a coluna 1 a "
+                   f"{example.fill:.0%}. Se quiseres que a app aprenda com esta cifra, manda-a ao Claude.")
     st.caption("Deixe 'Quem canta' vazio para manter a mesma pessoa e o mesmo tom.")
     singers = _singer_picker("standardize", chords_key or "C")
     if st.button("Padronizar", type="primary"):

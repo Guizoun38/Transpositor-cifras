@@ -324,6 +324,10 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
     return result
 
 
+def song_map(blocks: list[Block]) -> str:
+    """O mapa da música, como no QMe: a ordem dos blocos numa só linha."""
+    return " · ".join(" ".join(part for part in (block.name, block.repeat) if part) for block in blocks)
+
 
 def doubts(blocks: list[Block]) -> list[str]:
     """O que convém confirmar, para mostrar no ecrã (não vai para o Word)."""
