@@ -15,6 +15,7 @@ from domain.models import ConversionMode
 from domain.music import TONES
 from domain.sheet import SINGERS, SongMeta, guess_key, organize_blocks, parse_sheet_text, song_head, song_to_text
 from infrastructure.bpm_lookup import find_bpm, search_link
+from infrastructure.docx_fonts import use_calibri
 from infrastructure.word_to_pdf import docx_to_pdf
 from presentation.style import CSS, HERO
 
@@ -43,6 +44,7 @@ def _download(label: str, data: bytes, filename: str, key: str):
     if not filename.lower().endswith(".docx"):
         st.download_button(f"{label} {filename}", data, filename, key=key)
         return
+    data = use_calibri(data)
     columns = st.columns(2)
     columns[0].download_button(f"📄 {label} em Word", data, filename, key=f"{key}_word",
                                help=filename, use_container_width=True)
@@ -174,8 +176,9 @@ def _show_files(files):
     if len(files) > 1:
         pairs = []
         for item in files:
-            pairs.append((item.filename, item.data))
-            pdf = _pdf_of(item.data)
+            word = use_calibri(item.data)
+            pairs.append((item.filename, word))
+            pdf = _pdf_of(word)
             if pdf:
                 pairs.append((item.filename[:-5] + ".pdf", pdf))
         st.download_button("Descarregar todas, Word e PDF (zip)", zip_for_windows(pairs), "cifras.zip",
@@ -289,13 +292,13 @@ def _event_header():
     columns = st.columns(3)
     date = columns[0].date_input("Data do evento", next_sunday(), format="DD/MM/YYYY",
                                  help="Vem sempre o próximo domingo. Pode escolher outro dia.")
-    name = columns[1].text_input("Nome do evento", "CD", help="Ex.: CD (Celebração de Domingo).")
-    kind = columns[2].radio("Formato", ["Acordes (AA)", "Números (NN)", "Os dois"], horizontal=False)
+    name = columns[1].text_input("Nome do evento", "Culto de Domingo", help="Ex.: Culto de Domingo, Vigília, Conferência.")
+    kind = columns[2].radio("Formato", ["Acordes", "Nashville (números)", "Os dois"], horizontal=False)
     return date, name, kind
 
 
 def _make_event(files, date, name, kind):
-    wanted = {"Acordes (AA)": [False], "Números (NN)": [True], "Os dois": [False, True]}[kind]
+    wanted = {"Acordes": [False], "Nashville (números)": [True], "Os dois": [False, True]}[kind]
     try:
         st.session_state.event_files = [build_event(files, date, name, numbers) for numbers in wanted]
     except ValueError as exc:
