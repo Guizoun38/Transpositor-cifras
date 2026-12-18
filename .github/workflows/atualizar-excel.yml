@@ -38,10 +38,9 @@ jobs:
         id: check
         run: |
           # Usa a ligação ao OneDrive que estiver na configuração, seja qual for o nome que lhe deram.
-          REMOTO=$(rclone listremotes --long | awk '$2=="onedrive"{print $1; exit}')
+          REMOTO=$(rclone config dump | python3 ferramentas/escolher_onedrive.py)
           if [ -z "$REMOTO" ]; then
-            echo "::error::O segredo RCLONE_CONF não tem uma ligação ao OneDrive. Tem de ser o conteúdo do ficheiro rclone.conf (começa por [nome] e tem 'type = onedrive'), não o caminho do ficheiro."
-            echo "Linhas no segredo: $(wc -l < ~/.config/rclone/rclone.conf). Ligações encontradas: $(rclone listremotes | wc -l)."
+            echo "::error::O segredo RCLONE_CONF não tem uma ligação ao OneDrive pronta (ver acima o que falta)."
             exit 1
           fi
           PASTA="${REMOTO}${PASTA_ONEDRIVE}"
