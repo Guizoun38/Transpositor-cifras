@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      forcar:
+        description: "Refazer o Excel mesmo sem cifras novas"
+        type: boolean
+        default: false
 
 concurrency: atualizar-excel
 
@@ -47,7 +52,8 @@ jobs:
           echo "PASTA=$PASTA" >> "$GITHUB_ENV"
           rclone lsjson "$PASTA/Cifras Acordes" > cifras.json
           rclone lsjson "$PASTA/$EXCEL" > excel.json 2>/dev/null || echo "[]" > excel.json
-          echo "mudou=$(python3 ferramentas/precisa_atualizar.py cifras.json excel.json)" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.forcar }}" = "true" ]; then echo "mudou=sim" >> "$GITHUB_OUTPUT"; else
+            echo "mudou=$(python3 ferramentas/precisa_atualizar.py cifras.json excel.json)" >> "$GITHUB_OUTPUT"; fi
       - name: Refazer o Excel
         if: steps.check.outputs.mudou == 'sim'
         run: |
