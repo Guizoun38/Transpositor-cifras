@@ -14,6 +14,15 @@ Aplicação Streamlit para transpor cifras em Word e PDF e converter entre acord
 - Acordes na mesma linha da secção (`[Intro] G D Em C`), `Tom: G`, repetição de compasso `%` e compassos colados (`Dm///`).
 - O original nunca é alterado; é sempre produzida uma nova cópia.
 
+## Criar e padronizar cifras
+
+- **Criar cifra**: cola-se a letra com os acordes por cima. A app divide em blocos (`[Verso 1]`, `[Pré-Refrão]`, `[Refrão] 2x`…), aplica o padrão do grupo e cria um Word para cada pessoa que canta, já no tom dela.
+- **Padronizar Word**: carrega-se uma cifra antiga do grupo e a app refaz o Word no padrão, podendo gerar também outros tons.
+- O Word sai sempre em A4, duas colunas e uma só página. A letra fica entre 12 e 9 pt; se não couber a 9 pt, a app avisa em vez de a pôr ainda mais pequena.
+- Um bloco igual a um anterior (mesma letra e mesmos acordes) fica só com o título (ex.: `[Refrão] 2x`). Se a letra ou os acordes mudam, a app numera: `Verso 1`, `Verso 2`, `Refrão 1`, `Refrão 2`. Se só há uma versão, fica sem número.
+- `Am7?` marca um acorde por confirmar: a app avisa no ecrã, mas o Word sai sem marcas.
+- Por agora as anotações de dinâmica (texto entre parênteses) não entram no Word. Quando entrarem, usam a letra e a cor roxa da legenda do rodapé, no bloco a que se referem.
+
 ## Arquitetura
 
 ```text
