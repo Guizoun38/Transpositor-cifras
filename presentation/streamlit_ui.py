@@ -1,20 +1,40 @@
+import io
+import zipfile
 from pathlib import Path
 
 import streamlit as st
 
 from application.models import ConversionRequest
+from application.sheet_creation import create_sheets, read_existing_docx, standardize_docx
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
+from domain.sheet import SINGERS, SongMeta, collapse_repeats, parse_sheet_text, song_to_text
 
 LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.CHORDS_TO_NASHVILLE: "Acordes para Nashville",
           ConversionMode.NASHVILLE_TO_CHORDS: "Nashville para acordes"}
+OTHER_SINGER = "Outra pessoa…"
+SHEET_HELP = (
+    "Escreva cada bloco com o nome entre parênteses retos, por exemplo [Verso 1], [Refrão] 2x. "
+    "Ponha os acordes na linha de cima da letra. Escreva ? logo a seguir a um acorde de que não "
+    "tem a certeza (ex.: Am7?): fica a verde. Texto entre parênteses, como (break), fica a roxo."
+)
 
 
 def run_app():
     st.set_page_config(page_title="Transpositor de Cifras", page_icon="🎸")
     st.title("🎸 Transpositor de Cifras")
+    transpose_tab, create_tab, standardize_tab = st.tabs(["Transpor", "Criar cifra", "Padronizar Word"])
+    with transpose_tab:
+        _transpose_tab()
+    with create_tab:
+        _create_tab()
+    with standardize_tab:
+        _standardize_tab()
+
+
+def _transpose_tab():
     st.caption(
         "Os ficheiros são processados em memória para gerar a cópia convertida. "
         "O documento original nunca é alterado."
@@ -35,3 +55,88 @@ def run_app():
             st.error(str(exc))
     if st.session_state.get("result"):
         st.download_button("Descarregar ficheiro", st.session_state.result, st.session_state.name)
+
+
+def _singer_picker(prefix: str, default_key: str = "C") -> list[tuple[str, str]]:
+    chosen = st.multiselect("Quem canta", SINGERS + [OTHER_SINGER], key=f"{prefix}_singers")
+    singers = []
+    for name in chosen:
+        columns = st.columns(2)
+        if name == OTHER_SINGER:
+            name = columns[0].text_input("Nome (com título, ex.: Pra. Ana)", key=f"{prefix}_other").strip()
+        else:
+            columns[0].markdown(f"**{name}**")
+        key = columns[1].selectbox("Tom", TONES, index=TONES.index(default_key) if default_key in TONES else 0,
+                                   key=f"{prefix}_key_{name or 'outra'}")
+        if name:
+            singers.append((name, key))
+    return singers
+
+
+def _show_files(files):
+    for item in files:
+        message = f"{item.singer} – Tom {item.key}: letra {item.report.font_size:g} pt"
+        if item.report.fits_one_page:
+            st.success(message + ", cabe numa página.")
+        else:
+            st.warning(message + ". Não cabe numa página sem ficar pequena demais: "
+                       "junte blocos repetidos (só o título, ex.: [Refrão] 2x) ou corte linhas.")
+        st.download_button(f"Descarregar {item.filename}", item.data, item.filename, key=f"dl_{item.filename}")
+    if len(files) > 1:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for item in files:
+                archive.writestr(item.filename, item.data)
+        st.download_button("Descarregar todas (zip)", buffer.getvalue(), "cifras.zip", key=f"zip_{files[0].filename}")
+
+
+def _use_standard_text(text: str, key: str):
+    st.session_state.sheet_text = song_to_text(collapse_repeats(parse_sheet_text(text, key)))
+
+
+def _create_tab():
+    st.caption("Cole a letra com os acordes. A app divide em blocos, aplica o padrão do grupo e cria um Word de uma página para cada pessoa que canta.")
+    columns = st.columns(2)
+    title = columns[0].text_input("Nome da música")
+    artist = columns[1].text_input("Artista/Banda")
+    columns = st.columns(3)
+    original_key = columns[0].selectbox("Tom original", [""] + TONES)
+    bpm = columns[1].text_input("Bpm")
+    time_signature = columns[2].text_input("Compasso", "4/4")
+    link = st.text_input("Link da música (YouTube, Spotify…)")
+    chords_key = st.selectbox("Em que tom estão os acordes que vai colar?", TONES, index=TONES.index("C"))
+    text = st.text_area("Letra com acordes", height=380, key="sheet_text", help=SHEET_HELP)
+    if text.strip():
+        st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key))
+    singers = _singer_picker("create", chords_key)
+    if st.button("Criar cifras", type="primary"):
+        try:
+            meta = SongMeta(title.strip(), artist.strip(), original_key, bpm.strip(), time_signature.strip(), link.strip())
+            st.session_state.created = create_sheets(meta, text, chords_key, singers)
+        except ValueError as exc:
+            st.error(str(exc))
+    if st.session_state.get("created"):
+        _show_files(st.session_state.created)
+
+
+def _standardize_tab():
+    st.caption("Carregue uma cifra antiga em Word. A app lê o cabeçalho e os blocos e refaz o Word no padrão, numa página.")
+    uploaded = st.file_uploader("Cifra em Word", type=["docx"], key="standardize_upload")
+    if uploaded is None:
+        return
+    try:
+        meta, _, chords_key = read_existing_docx(uploaded.getvalue())
+    except Exception as exc:  # documento que o python-docx não consegue abrir
+        st.error(f"Não consegui ler este Word: {exc}")
+        return
+    st.info(f"Encontrei: {meta.title or 'sem título'} · {meta.artist or 'sem artista'} · "
+            f"{meta.singer or 'sem nome de quem canta'} – Tom {chords_key or '?'}")
+    st.caption("Deixe 'Quem canta' vazio para manter a mesma pessoa e o mesmo tom.")
+    singers = _singer_picker("standardize", chords_key or "C")
+    if st.button("Padronizar", type="primary"):
+        try:
+            st.session_state.standardized = standardize_docx(uploaded.getvalue(), singers or None)
+        except ValueError as exc:
+            st.error(str(exc))
+    if st.session_state.get("standardized"):
+        _show_files(st.session_state.standardized)
