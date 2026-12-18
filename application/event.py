@@ -2,7 +2,7 @@
 
 Cada cifra fica na sua secção, com o seu cabeçalho (nome, artista, link, quem canta e o tom), tal
 como nos ficheiros de domingo do Gui. O nome do ficheiro segue o modelo da pasta Eventos:
-AAAA-MM-DD_[Nome do evento]_AA.docx (acordes) ou _NN.docx (números do Nashville).
+AAAA-MM-DD_[Nome do evento]_Acordes.docx ou _Nashville.docx (números).
 """
 import copy
 import datetime as dt
@@ -31,7 +31,7 @@ def next_sunday(today: dt.date | None = None) -> dt.date:
 
 def event_filename(date: dt.date, name: str, numbers: bool) -> str:
     name = re.sub(r'[\\/:*?"<>|]+', "", name).strip() or "Evento"
-    return f"{date:%Y-%m-%d}_{name}_{'NN' if numbers else 'AA'}.docx"
+    return f"{date:%Y-%m-%d}_{name}_{'Nashville' if numbers else 'Acordes'}.docx"
 
 
 def sheet_key(file_data: bytes) -> str:

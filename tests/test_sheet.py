@@ -344,8 +344,8 @@ def test_next_sunday_and_event_filename():
     from application.event import event_filename, next_sunday
     assert next_sunday(dt.date(2026, 12, 18)) == dt.date(2026, 12, 20)
     assert next_sunday(dt.date(2026, 12, 20)) == dt.date(2026, 12, 20)
-    assert event_filename(dt.date(2026, 12, 20), "CD", False) == "2026-12-20_CD_AA.docx"
-    assert event_filename(dt.date(2026, 12, 20), "CD", True) == "2026-12-20_CD_NN.docx"
+    assert event_filename(dt.date(2026, 12, 20), "CD", False) == "2026-12-20_CD_Acordes.docx"
+    assert event_filename(dt.date(2026, 12, 20), "Culto de Domingo", True) == "2026-12-20_Culto de Domingo_Nashville.docx"
 
 
 def test_event_joins_sheets_in_order_with_their_own_headers_and_numbers():
@@ -361,7 +361,7 @@ def test_event_joins_sheets_in_order_with_their_own_headers_and_numbers():
         files.append(create_sheets(meta, f"[Intro]\n| {key} /// |\n[Verso]\n{key}\nLetra", key, [("Guilherme", key)])[0].data)
     name, data = build_event(files[::-1], dt.date(2026, 12, 20), "CD", True)
     document = Document(io.BytesIO(data))
-    assert name == "2026-12-20_CD_NN.docx"
+    assert name == "2026-12-20_CD_Nashville.docx"
     assert [s.header.paragraphs[0].text for s in document.sections] == ["Segunda", "Primeira"]
     links = [r.target_ref for s in document.sections for r in s.header.part.rels.values() if r.reltype.endswith("hyperlink")]
     assert links == ["https://youtu.be/Segunda", "https://youtu.be/Primeira"]
