@@ -10,7 +10,7 @@ from domain.models import ConversionMode
 from domain.music import transpose_chord
 from docx.oxml.ns import qn
 
-from domain.sheet import (SINGERS, Block, Line, Song, SongMeta, chords_to_bars, doubts, medley_songs,
+from domain.sheet import (SINGERS, Block, Line, Song, SongMeta, chords_to_bars, split_artist, doubts, medley_songs,
                           organize_blocks, parse_sheet_text)
 from infrastructure.docx_builder import BuildReport, build_sheet_docx
 
@@ -100,7 +100,7 @@ def _header_meta(header) -> tuple[SongMeta, str]:
     for text in texts[1:]:
         artist = ARTIST_RE.search(text)
         if artist:
-            meta.artist, meta.original_key = artist.group(1), artist.group(2)
+            (meta.artist, meta.author), meta.original_key = split_artist(artist.group(1)), artist.group(2)
             meta.bpm, meta.time_signature = artist.group(3) or "", artist.group(4) or "4/4"
             continue
         singer = SINGER_RE.match(text)

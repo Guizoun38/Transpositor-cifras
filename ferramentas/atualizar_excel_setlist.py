@@ -31,6 +31,7 @@ MINISTERS = {"Ap Daniela": "Feminina", "Pra. Giovanna": "Feminina", "Pra. Erika"
 NAME_RE = re.compile(r"^(?P<song>.+?) - (?P<who>[^-]+?) - Tom (?P<key>[A-G][#b]?m?)$")
 ARTIST_RE = re.compile(r"Artista/Banda:\s*(?P<artist>.*?)\s*[–-]\s*Tom\s*:?\s*(?P<key>[A-G][#b]?m?)"
                        r"(?:\s*;\s*Bpm\s*(?P<bpm>[\d.,]+))?(?:\s*;\s*(?P<time>\d+/\d+))?", re.I)
+AUTHOR_RE = re.compile(r"\s*·\s*Autor(?:es)?\s*:\s*", re.I)  # "Banda · Autor: Fulano"
 HEAD = Font(bold=True, color="FFFFFF")
 HEAD_FILL = PatternFill("solid", fgColor="77206D")
 LINK = Font(color="0563C1", underline="single")
@@ -93,7 +94,7 @@ def clean_link(url):
 def read_sheet(folder, filename):
     base = filename[:-5]
     match = NAME_RE.match(base)
-    row = {"song": base, "who": "", "key": "", "artist": "", "original": "", "bpm": "", "time": "",
+    row = {"song": base, "who": "", "key": "", "artist": "", "author": "", "original": "", "bpm": "", "time": "",
            "link": "", "word": filename, "pdf": base + ".pdf" if os.path.exists(os.path.join(folder, base + ".pdf")) else ""}
     if match:
         row.update(song=match["song"].strip(), who=minister(match["who"]), key=match["key"])
@@ -104,7 +105,8 @@ def read_sheet(folder, filename):
     for paragraph in header.paragraphs:
         found = ARTIST_RE.search(paragraph.text)
         if found:
-            row.update(artist=found["artist"], original=found["key"], bpm=found["bpm"] or "", time=found["time"] or "")
+            artist, author = (AUTHOR_RE.split(found["artist"], maxsplit=1) + [""])[:2]
+            row.update(artist=artist, author=author, original=found["key"], bpm=found["bpm"] or "", time=found["time"] or "")
             break
     for rel in header.part.rels.values():
         if rel.reltype.endswith("/hyperlink"):
@@ -121,7 +123,7 @@ def collect(folder):
         if name.lower().endswith(".pdf") and name[:-4] not in words and not name.startswith(("_", EXCEL[:-5])):
             match = NAME_RE.match(name[:-4])
             rows.append({"song": match["song"] if match else name[:-4], "who": minister(match["who"]) if match else "",
-                         "key": match["key"] if match else "", "artist": "", "original": "", "bpm": "", "time": "",
+                         "key": match["key"] if match else "", "artist": "", "author": "", "original": "", "bpm": "", "time": "",
                          "link": "", "word": "", "pdf": name})
     return sorted(rows, key=lambda r: (letters(r["song"]), r["who"]))
 
@@ -173,8 +175,8 @@ def write_by_song(book, rows, people=None):
     people = people or MINISTERS
     sheet = book.create_sheet("Por música", 1)
     names = list(people)
-    header_row(sheet, ["Música", "Artista/Banda", "Tom original", *names, "Tons femininos", "Tons masculinos", "YouTube"],
-               [38, 30, 12, *[14] * len(names), 22, 18, 12])
+    header_row(sheet, ["Música", "Artista/Banda", "Tom original", *names, "Tons femininos", "Tons masculinos", "YouTube", "Autor"],
+               [38, 30, 12, *[14] * len(names), 22, 18, 12, 30])
     songs = {}
     for row in rows:
         songs.setdefault(row["song"], []).append(row)
@@ -184,9 +186,10 @@ def write_by_song(book, rows, people=None):
         female = sorted({r["key"] for r in items if people.get(r["who"]) == "Feminina"})
         male = sorted({r["key"] for r in items if people.get(r["who"]) == "Masculina"})
         sheet.append([song, first["artist"], first["original"], *[keys.get(n, "") for n in names],
-                      ", ".join(female), ", ".join(male), None])
+                      ", ".join(female), ", ".join(male), None,
+                      next((r["author"] for r in items if r.get("author")), "") or first["artist"]])
         link_cell(sheet.cell(index, len(names) + 6), next((r["link"] for r in items if r["link"]), ""), "Ouvir")
-    table = Table(displayName="PorMusica", ref=f"A1:{sheet.cell(1, len(names) + 6).column_letter}{max(2, len(songs) + 1)}")
+    table = Table(displayName="PorMusica", ref=f"A1:{sheet.cell(1, len(names) + 7).column_letter}{max(2, len(songs) + 1)}")
     table.tableStyleInfo = TableStyleInfo(name="TableStyleMedium7", showRowStripes=True)
     sheet.add_table(table)
 

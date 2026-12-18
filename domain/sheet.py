@@ -1,5 +1,6 @@
 """Modelo de cifra em blocos e regras do padrão do grupo."""
 import re
+import unicodedata
 from dataclasses import replace
 from dataclasses import dataclass, field
 
@@ -72,6 +73,7 @@ class SongMeta:
     link: str = ""
     singer: str = ""
     singer_key: str = ""
+    author: str = ""  # quem compôs; vazio ou igual ao artista = só se escreve o artista
 
 
 @dataclass
@@ -258,6 +260,39 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
 
 
 HEAD_MAX_LINES = 4
+
+
+COMPOSER_RE = re.compile(r"^\s*composi[çc][ãa]o\s*(?:de|:)?\s*(?P<who>.+?)\s*\.?\s*(?:essa informa.*)?$", re.I)
+AUTHOR_SPLIT_RE = re.compile(r"\s*·\s*Autor(?:es)?\s*:\s*", re.I)
+
+
+def composer(text: str) -> str:
+    """O autor que o Cifra Club escreve na linha "Composição de Fulano e Sicrano."."""
+    for line in INVISIBLE_RE.sub("", text).splitlines():
+        found = COMPOSER_RE.match(line)
+        if found:
+            return found.group("who").strip().rstrip(".")
+    return ""
+
+
+def same_person(a: str, b: str) -> bool:
+    letters = lambda s: re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", s.lower()).encode("ascii", "ignore").decode())
+    return letters(a) == letters(b)
+
+
+def artist_line(artist: str, author: str) -> str:
+    """Regra do Gui: o artista/banda é quem interpreta; o autor só se escreve se for outra pessoa."""
+    if author.strip() and not same_person(artist, author):
+        return f"{artist} · Autor: {author.strip()}" if artist.strip() else f"Autor: {author.strip()}"
+    return artist
+
+
+def split_artist(text: str) -> tuple[str, str]:
+    """"Ministério Zoe · Autor: Fulano" -> ("Ministério Zoe", "Fulano")."""
+    parts = AUTHOR_SPLIT_RE.split(text.strip(), maxsplit=1)
+    if text.strip().lower().startswith("autor"):
+        return "", AUTHOR_SPLIT_RE.sub("", " · " + text.strip())
+    return parts[0].strip(), (parts[1].strip() if len(parts) > 1 else "")
 
 
 def song_head(text: str) -> list[str]:
