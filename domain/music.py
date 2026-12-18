@@ -10,7 +10,8 @@ NOTE_TO_SEMITONE = {"C": 0, "B#": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3,
                     "G#": 8, "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11, "Cb": 11}
 FLAT_KEYS = {"F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm", "Abm"}
 TONES = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B"]
-CHORD_RE = re.compile(r"^([A-G](?:#|b)?)([^/\s]*?)(?:/([A-G](?:#|b)?))?$")
+CHORD_SUFFIX = r"(?:maj|min|dim|aug|sus|add|alt|m|M|º|°|ø|o|[0-9]|[#b+\-()]|,)*"
+CHORD_RE = re.compile(rf"^([A-G](?:#|b)?)({CHORD_SUFFIX})(?:/([A-G](?:#|b)?))?$")
 NASHVILLE_RE = re.compile(r"^([b#]?)([1-7])([^/\s]*?)(?:/([b#]?)([1-7]))?$")
 TOM_RE = re.compile(r"(\bTom(?:\s*:\s*|\s+))([A-G](?:#|b)?m?)(?![#\w])", re.IGNORECASE)
 SECTION_LABEL_RE = re.compile(r"^(\s*\[[^\]]*\](?:\s*\d+ª?x\b)?\s*)(.*)$", re.IGNORECASE)
