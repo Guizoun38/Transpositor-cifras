@@ -318,3 +318,10 @@ def test_word_with_several_songs_gives_one_file_per_song():
     files = standardize_docx(buffer.getvalue())
     assert [item.filename for item in files] == ["Salmos 126 - Ap Daniela - Tom Bb.docx",
                                                  "Em Teu Nome - Ap Daniela - Tom G.docx"]
+
+
+def test_repeat_with_one_extra_closing_chord_is_only_the_title():
+    text = ("[Refrão 2]\nG   A   Bm\nToda a Terra\nF#m\nDo conhecimento\n[Ponte]\nG\nEstamos\n"
+            "[Refrão 2]\nG   A   Bm\nToda a Terra\nF#m   (Break)\nDo conhecimento   D\n")
+    text = text.replace("Do conhecimento   D\n", "Do conhecimento\n").replace("F#m   (Break)", "F#m  D (Break)")
+    assert _titles(text) == [("[Refrão]", 4), ("[Ponte]", 2), ("[Refrão]", 0)]
