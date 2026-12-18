@@ -1,10 +1,10 @@
 import io
-import zipfile
 from pathlib import Path
 
 import streamlit as st
 
 from application.models import ConversionRequest
+from application.zip_files import zip_for_windows
 from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_docx_songs,
                                         standardize_docx)
 from application.use_cases import process_document
@@ -93,11 +93,7 @@ def _show_files(files):
             st.info("Convém confirmar: " + "; ".join(item.doubts) + ".")
         st.download_button(f"Descarregar {item.filename}", item.data, item.filename, key=f"dl_{item.filename}")
     if len(files) > 1:
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as archive:
-            for item in files:
-                archive.writestr(item.filename, item.data)
-        st.download_button("Descarregar todas (zip)", buffer.getvalue(), "cifras.zip", key=f"zip_{files[0].filename}")
+        st.download_button("Descarregar todas (zip)", zip_for_windows([(item.filename, item.data) for item in files]), "cifras.zip", key=f"zip_{files[0].filename}")
 
 
 def _use_standard_text(text: str, key: str):

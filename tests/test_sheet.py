@@ -325,3 +325,15 @@ def test_repeat_with_one_extra_closing_chord_is_only_the_title():
             "[Refrão 2]\nG   A   Bm\nToda a Terra\nF#m   (Break)\nDo conhecimento   D\n")
     text = text.replace("Do conhecimento   D\n", "Do conhecimento\n").replace("F#m   (Break)", "F#m  D (Break)")
     assert _titles(text) == [("[Refrão]", 4), ("[Ponte]", 2), ("[Refrão]", 0)]
+
+
+def test_zip_names_with_accents_are_readable_on_windows():
+    import io
+    import zipfile
+    from application.zip_files import zip_for_windows
+    data = zip_for_windows([("Estações - Ap Daniela - Tom Eb.docx", b"x"), ("Vitorioso és.pdf", b"y")])
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        infos = archive.infolist()
+        assert all(not info.flag_bits & 0x800 for info in infos)
+        raw = [info.filename.encode("cp437").decode("cp850") for info in infos]
+    assert raw == ["Estações - Ap Daniela - Tom Eb.docx", "Vitorioso és.pdf"]
