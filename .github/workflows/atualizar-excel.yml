@@ -15,6 +15,9 @@ on:
 
 concurrency: atualizar-excel
 
+permissions:
+  contents: write
+
 jobs:
   atualizar:
     runs-on: ubuntu-latest
@@ -22,6 +25,7 @@ jobs:
       PASTA_ONEDRIVE: "Ativa - Coord"
       EXCEL: "Setlist e Cifras.xlsx"
       TEM_PAT: ${{ secrets.GH_PAT != '' }}
+      TEM_CHAVE: ${{ secrets.CHAVE_CIFRAS != '' }}
     steps:
       - name: Ver se está configurado
         id: config
@@ -69,6 +73,18 @@ jobs:
             exit 0
           fi
           rclone copyto "trabalho/$EXCEL" "$PASTA/$EXCEL"
+      - name: Pacote trancado das cifras para o site (Setlist do evento)
+        if: steps.check.outputs.mudou == 'sim' && env.TEM_CHAVE == 'true'
+        env:
+          CHAVE_CIFRAS: ${{ secrets.CHAVE_CIFRAS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install --quiet cryptography
+          python3 ferramentas/empacotar_cifras.py "trabalho/Cifras Acordes" cifras.bin
+          gh release view cifras-dados --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+            gh release create cifras-dados --repo "$GITHUB_REPOSITORY" --title "Cifras (trancadas)" \
+              --notes "Pacote trancado com a palavra do grupo, para a Setlist do evento no site. Atualizado pelo robô." --latest=false
+          gh release upload cifras-dados cifras.bin --clobber --repo "$GITHUB_REPOSITORY"
       - name: Guardar o token renovado
         if: steps.config.outputs.ok == 'sim' && env.TEM_PAT == 'true'
         env:

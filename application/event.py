@@ -100,3 +100,32 @@ def merge_sheets(files: list[bytes]) -> bytes:
 def build_event(files: list[bytes], date: dt.date, name: str, numbers: bool) -> tuple[str, bytes]:
     sheets = [to_numbers(data) if numbers else data for data in files]
     return event_filename(date, name, numbers), merge_sheets(sheets)
+
+
+SINGER_LINE = re.compile(r"^(?P<who>.+?)\s*[–-]\s*Tom\s*:?\s*(?P<key>[A-G][#b]?m?)\s*$")
+
+
+def retune(file_data: bytes, singer: str, key: str) -> bytes:
+    """A mesma cifra para outra pessoa e/ou noutro tom: transpõe os acordes e muda a linha "Nome – Tom X"."""
+    current = sheet_key(file_data)
+    data = file_data
+    if key and current and key != current:
+        minor = current.endswith("m") and len(current) > 1
+        source, target = (current[:-1], key.rstrip("m")) if minor else (current, key.rstrip("m"))
+        data = process_document(file_data, ".docx", ConversionRequest(ConversionMode.CHORDS_TO_CHORDS, source, target))
+    if not singer.strip():
+        return data
+    document = Document(io.BytesIO(data))
+    for section in document.sections:
+        for paragraph in section.header.paragraphs:
+            text = paragraph.text.strip()
+            found = SINGER_LINE.match(text)
+            if not found or text.lower().startswith(("artista", "link", "mapa")) or not paragraph.runs:
+                continue
+            new = f"{singer.strip()} – Tom {key or found['key']}"
+            paragraph.runs[0].text = new
+            for run in paragraph.runs[1:]:
+                run.text = ""
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()

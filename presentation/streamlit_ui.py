@@ -3,9 +3,9 @@ import os
 from pathlib import Path
 
 import streamlit as st
-import streamlit.components.v1 as components
 
-from application.event import build_event, next_sunday
+from application.catalog import WrongPassword, download_package, open_package
+from application.event import build_event, next_sunday, retune
 from application.models import ConversionRequest
 from application.zip_files import zip_for_windows
 from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_docx_songs,
@@ -107,7 +107,7 @@ def run_app():
     st.set_page_config(page_title="Cifra Pronta", page_icon="🎸")
     st.title("🎸 Cifra Pronta")
     st.caption("Cria, arruma em blocos e transpõe as cifras do grupo, no padrão e numa só página.")
-    create_tab, event_tab, standardize_tab, transpose_tab = st.tabs(["Criar cifra", "Evento", "Padronizar Word", "Transpor"])
+    create_tab, event_tab, standardize_tab, transpose_tab = st.tabs(["Criar cifra", "Setlist do evento", "Padronizar Word", "Transpor"])
     with transpose_tab:
         _transpose_tab()
     with create_tab:
@@ -203,7 +203,7 @@ def _create_tab():
         st.caption("Não encontrei o Bpm sozinho. Ponha a música a tocar e use o botão abaixo, "
                    f"ou [procure o Bpm na MultiTracks]({search_link(title, artist)}).")
     if not st.session_state.get("create_bpm", "").strip():
-        components.html(TAP_TEMPO, height=60)
+        st.iframe(TAP_TEMPO, height=60)
     link = st.text_input("Link da música (YouTube, Spotify…) – obrigatório")
     text = st.text_area("Letra com acordes", height=380, key="sheet_text", help=SHEET_HELP)
     found_key = detect_key(text) or guess_key(text) or original_key
@@ -266,16 +266,105 @@ def _standardize_tab():
         _show_files(st.session_state.standardized)
 
 
-def _event_tab():
-    st.caption("Junte as cifras de um evento num só Word, pela ordem que quiser, para enviar à equipa de louvor. "
-               "Cada cifra fica numa página com o seu cabeçalho.")
-    uploads = st.file_uploader("Cifras em Word (pode largar várias de uma vez)", type=["docx"],
-                               accept_multiple_files=True, key="event_upload")
+@st.cache_data(show_spinner=False, ttl=600)
+def _package() -> bytes:
+    return download_package()
+
+
+@st.cache_data(show_spinner=False, ttl=600, max_entries=3)
+def _catalog(password: str):
+    return open_package(_package(), password)
+
+
+def _group_word() -> str:
+    try:
+        saved = st.secrets.get("CHAVE_CIFRAS", "")
+    except Exception:  # sem ficheiro de segredos
+        saved = ""
+    return saved or st.session_state.get("group_word", "")
+
+
+def _event_header():
     columns = st.columns(3)
     date = columns[0].date_input("Data do evento", next_sunday(), format="DD/MM/YYYY",
                                  help="Vem sempre o próximo domingo. Pode escolher outro dia.")
     name = columns[1].text_input("Nome do evento", "CD", help="Ex.: CD (Celebração de Domingo).")
     kind = columns[2].radio("Formato", ["Acordes (AA)", "Números (NN)", "Os dois"], horizontal=False)
+    return date, name, kind
+
+
+def _make_event(files, date, name, kind):
+    wanted = {"Acordes (AA)": [False], "Números (NN)": [True], "Os dois": [False, True]}[kind]
+    try:
+        st.session_state.event_files = [build_event(files, date, name, numbers) for numbers in wanted]
+    except ValueError as exc:
+        st.error(str(exc))
+
+
+def _event_tab():
+    st.caption("Monte a setlist de um evento: escolha as músicas, a ordem, quem canta e o tom. "
+               "Sai um só Word (e PDF) para enviar à equipa, com cada cifra numa página.")
+    source = st.radio("De onde vêm as cifras", ["Cifras do grupo", "Ficheiros do meu computador"], horizontal=True,
+                      key="event_source")
+    if source == "Cifras do grupo":
+        _event_from_catalog()
+    else:
+        _event_from_uploads()
+    for filename, data in st.session_state.get("event_files", []):
+        _download(f"Descarregar {Path(filename).stem}", data, filename, f"event_{filename}")
+
+
+def _event_from_catalog():
+    if not _group_word():
+        word = st.text_input("Palavra do grupo", type="password", help="Pergunte-a ao Gui.")
+        if not word:
+            st.info("Escreva a palavra do grupo para ver as cifras.")
+            return
+        st.session_state.group_word = word
+    try:
+        with st.spinner("A ir buscar as cifras do grupo…"):
+            entries, files = _catalog(_group_word())
+    except WrongPassword as exc:
+        st.session_state.pop("group_word", None)
+        st.error(str(exc))
+        return
+    except OSError:
+        st.warning("As cifras do grupo ainda não estão disponíveis. Use \"Ficheiros do meu computador\" "
+                   "ou tente mais tarde.")
+        return
+    labels = {f"{e['song']} — {e['who']} (Tom {e['key']})": e for e in entries if e["word"] in files}
+    chosen = st.multiselect("Músicas (escreva para procurar; a ordem é a da escolha)", list(labels),
+                            key="event_songs", placeholder="Escolha as músicas")
+    st.caption(f"{len(labels)} cifras no catálogo do grupo.")
+    date, name, kind = _event_header()
+    if not chosen:
+        return
+    people = sorted({e["who"] for e in entries if e["who"]} | set(SINGERS))
+    rows = [{"Ordem": n, "Música": labels[c]["song"], "Cifra de": f"{labels[c]['who']} – Tom {labels[c]['key']}",
+             "Quem canta": labels[c]["who"], "Tom": labels[c]["key"]} for n, c in enumerate(chosen, start=1)]
+    st.caption("Mude a Ordem, quem canta ou o Tom. Se mudar o tom, o site transpõe a cifra sozinho.")
+    edited = st.data_editor(rows, hide_index=True, disabled=["Música", "Cifra de"], key="event_catalog_order",
+                            column_config={"Ordem": st.column_config.NumberColumn(min_value=1, step=1),
+                                           "Quem canta": st.column_config.SelectboxColumn(options=people),
+                                           "Tom": st.column_config.SelectboxColumn(options=TONES + [t + "m" for t in TONES])})
+    order = sorted(range(len(chosen)), key=lambda i: (edited[i]["Ordem"] or 0, i))
+    st.write("Ordem final: " + " · ".join(f"{n}. {edited[i]['Música']} ({edited[i]['Quem canta']} – Tom {edited[i]['Tom']})"
+                                          for n, i in enumerate(order, start=1)))
+    if st.button("Criar o ficheiro do evento", type="primary", key="event_catalog_make"):
+        sheets = []
+        for i in order:
+            entry, row = labels[chosen[i]], edited[i]
+            data = files[entry["word"]]
+            if row["Tom"] != entry["key"] or row["Quem canta"] != entry["who"]:
+                data = retune(data, row["Quem canta"] or entry["who"], row["Tom"] or entry["key"])
+            sheets.append(data)
+        _make_event(sheets, date, name, kind)
+
+
+def _event_from_uploads():
+    uploads = st.file_uploader("Cifras em Word (pode largar várias de uma vez)", type=["docx"],
+                               accept_multiple_files=True, key="event_upload")
+    date, name, kind = _event_header()
     if not uploads:
         return
     rows = []
@@ -292,11 +381,4 @@ def _event_tab():
     order = sorted(range(len(uploads)), key=lambda i: (edited[i]["Ordem"] or 0, i))
     st.write("Ordem final: " + " · ".join(f"{n}. {edited[i]['Música']}" for n, i in enumerate(order, start=1)))
     if st.button("Criar o ficheiro do evento", type="primary"):
-        files = [uploads[i].getvalue() for i in order]
-        wanted = {"Acordes (AA)": [False], "Números (NN)": [True], "Os dois": [False, True]}[kind]
-        try:
-            st.session_state.event_files = [build_event(files, date, name, numbers) for numbers in wanted]
-        except ValueError as exc:
-            st.error(str(exc))
-    for filename, data in st.session_state.get("event_files", []):
-        _download(f"Descarregar {Path(filename).stem}", data, filename, f"event_{filename}")
+        _make_event([uploads[i].getvalue() for i in order], date, name, kind)

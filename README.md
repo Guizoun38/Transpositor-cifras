@@ -106,3 +106,9 @@ A app junta tudo num Word, cada cifra numa página com o seu cabeçalho: `AAAA-M
 
 - Tudo o que se descarrega vem em Word e em PDF. O PDF é feito com o LibreOffice, instalado no site pelo `packages.txt`.
 - Na criação de cifras, o Bpm é procurado sozinho na API gratuita do [GetSongBPM](https://getsongbpm.com) quando se escreve o nome da música. Precisa da chave `GETSONGBPM_API_KEY` nos segredos da app (Streamlit Cloud → Settings → Secrets). Sem chave, ou se não encontrar, aparece um link para procurar o Bpm na MultiTracks.
+
+## Setlist do evento (cifras do grupo)
+
+- De hora a hora, o robô do GitHub (`atualizar-excel.yml`) junta as cifras da pasta Cifras Acordes num pacote trancado com a palavra do grupo (segredo `CHAVE_CIFRAS`) e põe-no na release `cifras-dados`.
+- No separador "Setlist do evento", o ministro escreve a palavra do grupo, escolhe as músicas, a ordem, quem canta e o tom. Se mudar o tom, o site transpõe a cifra. Sai um Word e um PDF do evento.
+- Sem a palavra, o pacote não se lê. Se `CHAVE_CIFRAS` estiver também nos segredos do Streamlit, o site não a pede.
