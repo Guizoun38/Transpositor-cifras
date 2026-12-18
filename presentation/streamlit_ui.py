@@ -13,7 +13,8 @@ from application.sheet_creation import (create_sheets, detect_key, learn_column_
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
-from domain.sheet import SINGERS, SongMeta, guess_key, organize_blocks, parse_sheet_text, song_head, song_to_text
+from domain.sheet import (SINGERS, SongMeta, chords_to_bars, guess_key, organize_blocks, parse_sheet_text, song_head,
+                          song_to_text)
 from infrastructure.bpm_lookup import find_bpm, search_link
 from infrastructure.docx_fonts import use_calibri
 from infrastructure.word_to_pdf import docx_to_pdf
@@ -32,7 +33,10 @@ SHEET_HELP = (
     "Escreva cada bloco com o nome entre parênteses retos, por exemplo [Verso], [Refrão] 2x. "
     "Ponha os acordes na linha de cima da letra. Um bloco igual a um anterior fica só com o título; "
     "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
-    "Escreva ? a seguir a um acorde de que não tem a certeza (ex.: Am7?): a app avisa no ecrã."
+    "Escreva ? a seguir a um acorde de que não tem a certeza (ex.: Am7?): a app avisa no ecrã. "
+    "Nos blocos instrumentais, acordes soltos (A B C#m) passam a compassos: | A /// | B /// | C#m /// |. "
+    "Medley: antes de cada música escreva uma linha com # e o nome, ex.: # Santidade. No Word, o nome "
+    "fica a negrito e realçado a amarelo, e o título do ficheiro junta as músicas: Santidade + Primeira essência."
 )
 
 
@@ -187,8 +191,9 @@ def _show_files(files):
                            key=f"zip_{files[0].filename}")
 
 
-def _use_standard_text(text: str, key: str):
-    st.session_state.sheet_text = song_to_text(organize_blocks(parse_sheet_text(text, key)))
+def _use_standard_text(text: str, key: str, time_signature: str = "4/4"):
+    blocks = chords_to_bars(organize_blocks(parse_sheet_text(text, key)), time_signature or "4/4")
+    st.session_state.sheet_text = song_to_text(blocks)
 
 
 def _create_tab():
@@ -223,7 +228,7 @@ def _create_tab():
     if head:
         st.caption("Tirei do topo o título e o autor (não são um bloco): " + " · ".join(head))
     if text.strip():
-        st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key))
+        st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key, time_signature))
     singers = _singer_picker("create", chords_key)
     if st.button("Criar cifras", type="primary"):
         try:

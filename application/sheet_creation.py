@@ -10,7 +10,8 @@ from domain.models import ConversionMode
 from domain.music import transpose_chord
 from docx.oxml.ns import qn
 
-from domain.sheet import SINGERS, Block, Line, Song, SongMeta, doubts, organize_blocks, parse_sheet_text
+from domain.sheet import (SINGERS, Block, Line, Song, SongMeta, chords_to_bars, doubts, medley_songs,
+                          organize_blocks, parse_sheet_text)
 from infrastructure.docx_builder import BuildReport, build_sheet_docx
 
 KEY = r"([A-G](?:#|b)?m?)"
@@ -58,6 +59,9 @@ def _filename(meta: SongMeta, singer: str, key: str) -> str:
 def create_sheets(meta: SongMeta, text: str, chords_key: str, singers: list[tuple[str, str]],
                   require_link: bool = True) -> list[SheetFile]:
     """Uma cifra por pessoa que canta, cada uma no seu tom, sempre numa só página."""
+    songs = medley_songs(text)
+    if not meta.title.strip() and len(songs) > 1:
+        meta = replace(meta, title=" + ".join(songs))  # medley: "Santidade + Primeira essência + ..."
     if not meta.title.strip():
         raise InvalidConversionRequestError("Indique o nome da música.")
     if require_link and not meta.link.strip():
@@ -66,7 +70,7 @@ def create_sheets(meta: SongMeta, text: str, chords_key: str, singers: list[tupl
         raise InvalidConversionRequestError("Cole a letra com os acordes.")
     if not singers:
         raise InvalidConversionRequestError("Escolha pelo menos uma pessoa que canta e o tom.")
-    blocks = organize_blocks(parse_sheet_text(text, chords_key))
+    blocks = chords_to_bars(organize_blocks(parse_sheet_text(text, chords_key)), meta.time_signature or "4/4")
     files = []
     for singer, key in singers:
         song_blocks = transpose_blocks(blocks, chords_key, key)
@@ -117,6 +121,14 @@ def _paragraph_lines(paragraph) -> list[str]:
     return parts
 
 
+def _is_medley_title(paragraph) -> bool:
+    """O nome de uma música dentro de um medley: linha a negrito e realçada (amarelo), que não é um [bloco]."""
+    text = paragraph.text.strip()
+    runs = [run for run in paragraph.runs if run.text.strip()]
+    return bool(text) and not text.startswith(("[", "|")) and bool(runs) and all(
+        run.font.highlight_color is not None and (run.bold or paragraph.style.font.bold) for run in runs)
+
+
 def read_docx_songs(file_data: bytes) -> list[tuple[SongMeta, str, str]]:
     """Lê um Word do grupo. Um Word pode ter várias músicas, uma por secção (cada uma com o seu cabeçalho)."""
     from docx import Document
@@ -126,7 +138,11 @@ def read_docx_songs(file_data: bytes) -> list[tuple[SongMeta, str, str]]:
     for element in document.element.body.iterchildren():
         if element.tag != qn("w:p"):
             continue
-        groups[-1].extend(_paragraph_lines(Paragraph(element, document)))
+        paragraph = Paragraph(element, document)
+        if _is_medley_title(paragraph):
+            groups[-1].append(f"# {paragraph.text.strip()}")
+        else:
+            groups[-1].extend(_paragraph_lines(paragraph))
         properties = element.find(qn("w:pPr"))
         if properties is not None and properties.find(qn("w:sectPr")) is not None:
             groups.append([])

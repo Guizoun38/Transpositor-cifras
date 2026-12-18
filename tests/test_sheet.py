@@ -88,7 +88,7 @@ def test_one_sheet_per_singer_in_their_key():
     assert header[1] == "Artista/Banda: Banda X - Tom D; Bpm 72; 4/4"
     assert header[3] == "Pra. Giovanna – Tom D"
     body = [p.text for p in Document(io.BytesIO(files[0].data)).paragraphs]
-    assert "D  A  Bm  G" in body
+    assert "| D /// | A /// | Bm /// | G /// |" in body
     assert all(f.report.fits_one_page for f in files)
 
 

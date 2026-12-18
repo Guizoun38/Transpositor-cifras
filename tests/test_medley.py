@@ -1,0 +1,50 @@
+import io
+
+from docx import Document
+
+from application.sheet_creation import create_sheets, read_docx_songs
+from domain.sheet import SongMeta, chords_to_bars, organize_blocks, parse_sheet_text, song_map, song_to_text
+
+MEDLEY = """# Santidade
+[Verso]
+A        D
+Luz que vem
+[Refrão]
+E        A
+Canto aqui
+# Primeira essência
+[Verso]
+F#m      D
+Outra letra
+# Santidade
+[Refrão]
+"""
+
+
+def test_medley_blocks_know_their_song_and_number_per_song():
+    blocks = organize_blocks(parse_sheet_text(MEDLEY, "A"))
+    assert [(b.song, b.name) for b in blocks] == [
+        ("Santidade", "Verso"), ("Santidade", "Refrão"), ("Primeira essência", "Verso"), ("Santidade", "Refrão")]
+    assert not blocks[-1].lines  # o refrão que volta fica só com o título
+    assert song_map(blocks) == "Santidade: Verso · Refrão | Primeira essência: Verso | Santidade: Refrão"
+    assert song_to_text(blocks).startswith("# Santidade\n[Verso]")
+
+
+def test_medley_word_has_highlighted_song_names_and_joined_title():
+    meta = SongMeta(artist="John Dias", original_key="A", link="https://youtu.be/x")
+    sheet = create_sheets(meta, MEDLEY, "A", [("Ap Daniela", "A")])[0]
+    assert sheet.filename == "Santidade + Primeira essência - Ap Daniela - Tom A.docx"
+    document = Document(io.BytesIO(sheet.data))
+    names = [p for p in document.paragraphs if p.text in ("Santidade", "Primeira essência")]
+    assert len(names) == 3
+    assert all(run.bold and run.font.highlight_color is not None for p in names for run in p.runs if run.text)
+    _, text, _ = read_docx_songs(sheet.data)[0]
+    assert "# Primeira essência" in text
+
+
+def test_instrumental_chords_become_bars():
+    blocks = parse_sheet_text("[Solo]\nA  B  G#7  C#m\n[Verso]\nA   B\nLetra", "E")
+    bars = chords_to_bars(blocks, "4/4")
+    assert bars[0].lines[0].text == "| A /// | B /// | G#7 /// | C#m /// |"
+    assert bars[1].lines[0].text.split() == ["A", "B"]
+    assert chords_to_bars(blocks, "6/8")[0].lines[0].text.startswith("| A // |")

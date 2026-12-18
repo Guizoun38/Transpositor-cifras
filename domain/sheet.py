@@ -1,5 +1,6 @@
 """Modelo de cifra em blocos e regras do padrão do grupo."""
 import re
+from dataclasses import replace
 from dataclasses import dataclass, field
 
 from domain.music import is_chord_line, uses_flats
@@ -50,6 +51,7 @@ class Block:
     note: str = ""
     lines: list[Line] = field(default_factory=list)
     unsure_name: bool = False
+    song: str = ""  # num medley: a música a que o bloco pertence
 
     @property
     def title(self) -> str:
@@ -184,14 +186,48 @@ def _is_noise(line: str) -> bool:
     return "---" in stripped and bool(TAB_LINE_RE.match(stripped.replace("|", "")))
 
 
+MEDLEY_RE = re.compile(r"^\s*#+\s*(?P<song>[^#].*?)\s*#*\s*$")
+
+
+def medley_songs(text: str) -> list[str]:
+    """As músicas de um medley, pela ordem em que aparecem (linhas "# Nome da música")."""
+    found = []
+    for line in text.splitlines():
+        match = MEDLEY_RE.match(line)
+        if match and match["song"] not in found:
+            found.append(match["song"])
+    return found
+
+
+def medley_title(blocks: list[Block]) -> str:
+    songs = []
+    for block in blocks:
+        if block.song and block.song not in songs:
+            songs.append(block.song)
+    return " + ".join(songs)
+
+
 def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
     """Lê uma cifra colada (acordes por cima da letra) e divide-a em blocos.
 
     Funciona com o texto das cifras do grupo e com o texto copiado do Cifra Club.
     Se o texto não tiver nomes de blocos, a app separa pelas linhas em branco e adivinha os nomes.
     Os tabs de alinhamento dos acordes mantêm-se.
+    Num medley, cada música começa com uma linha "# Nome da música" (como o título realçado das
+    cifras do Gui); os blocos ficam a saber a que música pertencem.
     """
     text = NBSP_RE.sub(" ", INVISIBLE_RE.sub("", text))
+    if medley_songs(text):
+        blocks, song, part = [], "", []
+        for line in text.replace("\r\n", "\n").split("\n") + ["# fim"]:
+            match = MEDLEY_RE.match(line)
+            if not match:
+                part.append(line)
+                continue
+            if "\n".join(part).strip():
+                blocks.extend(replace(block, song=song) for block in parse_sheet_text("\n".join(part), key))
+            song, part = match["song"], []
+        return blocks
     raw_lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     raw_lines = _without_head(raw_lines)
     if not any(line.strip().startswith("[") and LABEL_RE.search(line) for line in raw_lines):
@@ -380,34 +416,34 @@ def fix_common_mistakes(blocks: list[Block]) -> list[Block]:
     Tudo o que é mudado fica como dúvida para confirmar.
     """
     result = []
-    choruses = 0
+    choruses: dict[str, int] = {}
     for block in blocks:
         base = base_name(block.name)
-        earlier = [b for b in result if base_name(b.name) == base and b.lines]
-        if (base == "Verso" and _has_lyrics(block) and choruses >= 2
+        earlier = [b for b in result if b.song == block.song and base_name(b.name) == base and b.lines]
+        if (base == "Verso" and _has_lyrics(block) and choruses.get(block.song, 0) >= 2
                 and all(_chords_key(b) != _chords_key(block) for b in earlier)
                 and _lyrics_key(block) not in {_lyrics_key(b) for b in result}):
-            block = Block("Ponte", block.repeat, block.note, block.lines, True)
+            block = replace(block, name="Ponte", unsure_name=True)
             base = "Ponte"
-            earlier = [b for b in result if base_name(b.name) == base and b.lines]
+            earlier = [b for b in result if b.song == block.song and base_name(b.name) == base and b.lines]
         if block.lines and not _has_lyrics(block) and base in LYRIC_SECTIONS:
             with_lyrics = [b for b in earlier if _has_lyrics(b)]
             same_name = [b for b in with_lyrics if b.name == block.name]
             with_lyrics = same_name or with_lyrics
             if with_lyrics:
-                block = Block(with_lyrics[-1].name, block.repeat, block.note, list(with_lyrics[-1].lines), True)
+                block = replace(block, name=with_lyrics[-1].name, lines=list(with_lyrics[-1].lines), unsure_name=True)
         for previous in earlier:
             if _has_lyrics(block) and _is_small_variation(previous, block):
-                block = Block(previous.name, block.repeat, block.note, list(previous.lines), True)
+                block = replace(block, name=previous.name, lines=list(previous.lines), unsure_name=True)
                 break
         signature = block.signature()
         for previous in earlier:
             half = previous.signature()
             if half and signature == half + half:
-                block = Block(previous.name, "2x", block.note, list(previous.lines), True)
+                block = replace(block, name=previous.name, repeat="2x", lines=list(previous.lines), unsure_name=True)
                 break
         if base == "Refrão":
-            choruses += 1
+            choruses[block.song] = choruses.get(block.song, 0) + 1
         result.append(block)
     return result
 
@@ -424,13 +460,13 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
     by_original_name: dict[str, int] = {}
     chosen = []
     for block in fix_common_mistakes(blocks):
-        base = base_name(block.name)
+        base = (block.song, base_name(block.name))
         options = variants.setdefault(base, [])
         signature = block.signature()
         if not signature:
             # Só o título: "[Ponte 1] 6x" volta a ser a Ponte 1, não a última Ponte que apareceu.
             last = len(options) - 1 if options else None
-            index = by_original_name.get(block.name, last) if block.name[-1:].isdigit() else last
+            index = by_original_name.get((block.song, block.name), last) if block.name[-1:].isdigit() else last
             chosen.append((block, base, index, False))
             continue
         if signature in options:
@@ -438,22 +474,56 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
         else:
             options.append(signature)
             index, first = len(options) - 1, True
-        by_original_name.setdefault(block.name, index)
+        by_original_name.setdefault((block.song, block.name), index)
         chosen.append((block, base, index, first))
     result = []
     for block, base, index, first in chosen:
         if index is None:
             result.append(block)
             continue
-        name = f"{base} {index + 1}" if len(variants[base]) > 1 else base
+        name = f"{base[1]} {index + 1}" if len(variants[base]) > 1 else base[1]
         lines = block.lines if first else []
-        result.append(Block(name, block.repeat, block.note, lines, block.unsure_name))
+        result.append(Block(name, block.repeat, block.note, lines, block.unsure_name, block.song))
+    return result
+
+
+INSTRUMENTAL_SECTIONS = {"Intro", "Instrumental", "Interlúdio", "Solo", "Turnaround", "Vamp", "Final"}
+# Barras de cada compasso depois do acorde, como nas cifras do Gui: em 4/4 "| A /// |".
+BEATS = {"2/4": 1, "3/4": 2, "4/4": 3, "6/8": 2, "12/8": 3}
+
+
+def bars_line(chords: list[str], time_signature: str = "4/4") -> str:
+    slashes = "/" * BEATS.get(time_signature.strip(), 3)
+    return "| " + " | ".join(f"{chord} {slashes}" for chord in chords) + " |"
+
+
+def chords_to_bars(blocks: list[Block], time_signature: str = "4/4") -> list[Block]:
+    """Nos blocos instrumentais (sem letra), os acordes soltos passam a compassos: A B -> | A /// | B /// |."""
+    result = []
+    for block in blocks:
+        if base_name(block.name) in INSTRUMENTAL_SECTIONS and block.lines and not _has_lyrics(block):
+            lines = []
+            for line in block.lines:
+                tokens = _chord_tokens(line)
+                if line.kind == "chords" and "|" not in line.text and tokens:
+                    line = Line("chords", bars_line(tokens, time_signature), line.unsure)
+                lines.append(line)
+            block = replace(block, lines=lines)
+        result.append(block)
     return result
 
 
 def song_map(blocks: list[Block]) -> str:
-    """O mapa da música, como no QMe: a ordem dos blocos numa só linha."""
-    return " · ".join(" ".join(part for part in (block.name, block.repeat) if part) for block in blocks)
+    """O mapa da música, como no QMe: a ordem dos blocos numa só linha.
+
+    Num medley, cada música aparece com o seu nome: "Santidade: Intro · Verso | Primeira essência: Refrão".
+    """
+    parts: list[tuple[str, list[str]]] = []
+    for block in blocks:
+        if not parts or parts[-1][0] != block.song:
+            parts.append((block.song, []))
+        parts[-1][1].append(" ".join(part for part in (block.name, block.repeat) if part))
+    return " | ".join((f"{song}: " if song else "") + " · ".join(names) for song, names in parts)
 
 
 def doubts(blocks: list[Block]) -> list[str]:
@@ -470,7 +540,11 @@ def doubts(blocks: list[Block]) -> list[str]:
 def song_to_text(blocks: list[Block]) -> str:
     """Texto editável da cifra, no mesmo formato que a app lê."""
     out = []
+    song = ""
     for block in blocks:
+        if block.song and block.song != song:
+            out.append(f"# {block.song}")
+            song = block.song
         title = block.title + (f" {block.note}" if block.note else "")
         out.append(title)
         for line in block.lines:
