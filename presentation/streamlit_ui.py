@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 from application.event import build_event, next_sunday
 from application.models import ConversionRequest
@@ -75,6 +76,31 @@ def _fill_bpm(title: str, artist: str):
     st.session_state.bpm_found = found
     if found and not st.session_state.get("create_bpm", "").strip():
         st.session_state.create_bpm = found["bpm"]
+
+
+TAP_TEMPO = """
+<div style="font-family:sans-serif;display:flex;gap:12px;align-items:center">
+  <button id="tap" style="padding:10px 18px;border-radius:8px;border:1px solid #77206D;background:#77206D;
+          color:white;font-size:15px;cursor:pointer">🥁 Toque aqui ao ritmo</button>
+  <span id="bpm" style="font-size:15px;color:#333">Toque pelo menos 8 vezes, a acompanhar a música.</span>
+  <button id="reset" style="padding:6px 10px;border-radius:8px;border:1px solid #ccc;background:white;
+          cursor:pointer">Recomeçar</button>
+</div>
+<script>
+  let times = [];
+  const show = document.getElementById("bpm");
+  document.getElementById("tap").onclick = () => {
+    const now = performance.now();
+    if (times.length && now - times[times.length - 1] > 2500) times = [];
+    times.push(now);
+    if (times.length > 16) times.shift();
+    if (times.length < 4) { show.textContent = `${times.length} toques…`; return; }
+    const bpm = Math.round(60000 * (times.length - 1) / (times[times.length - 1] - times[0]));
+    show.innerHTML = `<b style="font-size:20px">${bpm} Bpm</b> (${times.length} toques). Escreva este número no campo Bpm.`;
+  };
+  document.getElementById("reset").onclick = () => { times = []; show.textContent = "Toque pelo menos 8 vezes, a acompanhar a música."; };
+</script>
+"""
 
 
 def run_app():
@@ -174,7 +200,10 @@ def _create_tab():
         st.caption(f"Bpm {found['bpm']} encontrado para \"{found['title']}\" ({found['artist']}) no "
                    "[GetSongBPM](https://getsongbpm.com). Confirme no YouTube ou na MultiTracks.")
     elif title.strip():
-        st.caption(f"Não encontrei o Bpm sozinho. [Procurar o Bpm na MultiTracks]({search_link(title, artist)})")
+        st.caption("Não encontrei o Bpm sozinho. Ponha a música a tocar e use o botão abaixo, "
+                   f"ou [procure o Bpm na MultiTracks]({search_link(title, artist)}).")
+    if not st.session_state.get("create_bpm", "").strip():
+        components.html(TAP_TEMPO, height=60)
     link = st.text_input("Link da música (YouTube, Spotify…) – obrigatório")
     text = st.text_area("Letra com acordes", height=380, key="sheet_text", help=SHEET_HELP)
     found_key = detect_key(text) or guess_key(text) or original_key
