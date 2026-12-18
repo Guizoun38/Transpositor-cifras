@@ -31,6 +31,7 @@ def next_sunday(today: dt.date | None = None) -> dt.date:
 
 def event_filename(date: dt.date, name: str, numbers: bool) -> str:
     name = re.sub(r'[\\/:*?"<>|]+', "", name).strip() or "Evento"
+    name = re.sub(r"[\s_]+", "_", name)  # espaços viram "_": Culto de Domingo -> Culto_de_Domingo
     return f"{date:%Y-%m-%d}_{name}_{'Nashville' if numbers else 'Acordes'}.docx"
 
 

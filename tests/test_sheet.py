@@ -345,7 +345,7 @@ def test_next_sunday_and_event_filename():
     assert next_sunday(dt.date(2026, 12, 18)) == dt.date(2026, 12, 20)
     assert next_sunday(dt.date(2026, 12, 20)) == dt.date(2026, 12, 20)
     assert event_filename(dt.date(2026, 12, 20), "CD", False) == "2026-12-20_CD_Acordes.docx"
-    assert event_filename(dt.date(2026, 12, 20), "Culto de Domingo", True) == "2026-12-20_Culto de Domingo_Nashville.docx"
+    assert event_filename(dt.date(2026, 12, 20), "Culto de Domingo", True) == "2026-12-20_Culto_de_Domingo_Nashville.docx"
 
 
 def test_event_joins_sheets_in_order_with_their_own_headers_and_numbers():

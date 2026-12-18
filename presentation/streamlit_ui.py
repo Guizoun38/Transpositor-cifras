@@ -23,6 +23,8 @@ LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.CHORDS_TO_NASHVILLE: "Acordes para Nashville",
           ConversionMode.NASHVILLE_TO_CHORDS: "Nashville para acordes"}
 OTHER_SINGER = "Outra pessoa…"
+OTHER_EVENT = "Outro…"
+EVENT_NAMES = ["Culto de Domingo", "Ensaio", "Reunião de Membros", "Conferência", "Vigília", OTHER_EVENT]
 SHEET_HELP = (
     "Pode colar o texto copiado do Cifra Club: as linhas de tablatura e de créditos saem sozinhas. "
     "Se não houver nomes de blocos, a app separa pelas linhas em branco e adivinha os nomes "
@@ -292,7 +294,8 @@ def _event_header():
     columns = st.columns(3)
     date = columns[0].date_input("Data do evento", next_sunday(), format="DD/MM/YYYY",
                                  help="Vem sempre o próximo domingo. Pode escolher outro dia.")
-    name = columns[1].text_input("Nome do evento", "Culto de Domingo", help="Ex.: Culto de Domingo, Vigília, Conferência.")
+    choice = columns[1].selectbox("Evento", EVENT_NAMES, help="O nome vai para o ficheiro, com _ no lugar dos espaços.")
+    name = columns[1].text_input("Nome do evento", key="event_other_name") if choice == OTHER_EVENT else choice
     kind = columns[2].radio("Formato", ["Acordes", "Nashville (números)", "Os dois"], horizontal=False)
     return date, name, kind
 
