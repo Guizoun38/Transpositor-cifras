@@ -238,7 +238,8 @@ def write_help(book, count, when):
         "",
         "Os nomes dos ficheiros têm de seguir: Música - Ministro - Tom X (ex.: Boa Parte - Pra. Giovanna - Tom E).",
         "Os links abrem o Word e o PDF que estão na pasta Cifras Acordes.",
-        "Quando juntar cifras novas à pasta, o Claude atualiza as folhas Cifras e Por música. A folha Setlist fica como está.",
+        "Quando juntar cifras novas à pasta, o robô atualiza as folhas Cifras e Por música (de hora a hora). As folhas Setlist e Ministros ficam como estão.",
+        "As folhas Cifras, Por música e Como usar estão protegidas (só para ler, dá para filtrar). Para mexer: Rever → Desproteger Folha (sem palavra-passe).",
         "",
         f"Última atualização: {when} · {count} cifras",
     ]
@@ -246,6 +247,15 @@ def write_help(book, count, when):
         sheet.append([line])
     sheet["A1"].font = Font(bold=True, size=14, color="77206D")
     sheet.column_dimensions["A"].width = 120
+
+
+def protect(sheet):
+    """As folhas feitas pelo robô ficam só para ler (sem palavra-passe), mas dá para filtrar e ordenar.
+    Assim quem edita a Setlist não estraga as outras sem querer."""
+    sheet.protection.sheet = True
+    sheet.protection.autoFilter = False
+    sheet.protection.sort = False
+    sheet.protection.formatColumns = False
 
 
 def main(folder, excel_folder=None):
@@ -277,6 +287,8 @@ def main(folder, excel_folder=None):
         write_setlist(book)
     setlist_lists(book["Setlist"])
     write_help(book, len(rows), when)
+    for name in ("Cifras", "Por música", "Como usar"):
+        protect(book[name])
     book.active = 0
     try:
         book.save(path)
