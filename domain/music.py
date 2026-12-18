@@ -12,12 +12,13 @@ FLAT_KEYS = {"F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb", "Dm", "Gm", "Cm", "Fm", "B
 TONES = ["C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B"]
 CHORD_RE = re.compile(r"^([A-G](?:#|b)?)([^/\s]*?)(?:/([A-G](?:#|b)?))?$")
 NASHVILLE_RE = re.compile(r"^([b#]?)([1-7])([^/\s]*?)(?:/([b#]?)([1-7]))?$")
-TOM_RE = re.compile(r"(Tom\s+)([A-G](?:#|b)?m?)\b", re.IGNORECASE)
+TOM_RE = re.compile(r"(\bTom(?:\s*:\s*|\s+))([A-G](?:#|b)?m?)(?![#\w])", re.IGNORECASE)
+SECTION_LABEL_RE = re.compile(r"^(\s*\[[^\]]*\](?:\s*\d+ª?x\b)?\s*)(.*)$", re.IGNORECASE)
+REPEAT_RE = re.compile(r"^%+$")
 ORIGINAL_KEY_CONTEXT_RE = re.compile(
     r"\b(?:artista|banda|ritmo|bpm|tom\s+original)\b",
     re.IGNORECASE,
 )
-STRUCTURAL_SLASH_RE = re.compile(r"^/+$")
 TRAILING_ANNOTATION_RE = re.compile(r"\s+\(")
 WRAPPED_ANNOTATION_RE = re.compile(r"(?<=\|)\s+(?=-\s+[^|]*\)\s*$)")
 
@@ -111,9 +112,9 @@ def is_chord_line(text: str) -> bool:
         return False
     musical_text, _ = split_trailing_annotation(stripped)
     tokens = [
-        token
+        token.strip("/")
         for token in re.findall(r"[^\s|]+", musical_text)
-        if not STRUCTURAL_SLASH_RE.fullmatch(token)
+        if token.strip("/") and not REPEAT_RE.fullmatch(token)
     ]
     if not tokens:
         return False
@@ -139,7 +140,7 @@ def is_nashville_line(text: str) -> bool:
     tokens = [
         token.strip("/")
         for token in re.findall(r"[^\s|]+", musical_text)
-        if token.strip("/")
+        if token.strip("/") and not REPEAT_RE.fullmatch(token)
     ]
     return bool(tokens) and sum(bool(NASHVILLE_RE.fullmatch(t)) for t in tokens) / len(tokens) >= 0.7
 
@@ -152,3 +153,11 @@ def is_original_key_metadata(text: str) -> bool:
 def replace_key(text: str, target_key: str) -> str:
     _root(target_key)
     return TOM_RE.sub(lambda m: m.group(1) + target_key, text)
+
+
+def split_section_label(text: str) -> tuple[str, str]:
+    """Separate a leading section label like "[Intro]" from the chords after it."""
+    match = SECTION_LABEL_RE.match(text)
+    if not match or not match.group(2).strip():
+        return "", text
+    return match.group(1), match.group(2)
