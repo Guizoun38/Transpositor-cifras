@@ -25,7 +25,6 @@ LEGEND = [
     "*|///| - Compasso",
     "*/ - Tempo do compasso",
 ]
-UNSURE_LEGEND = "*Verde – Acorde ou bloco por confirmar"
 CM_TO_PT = 28.3465
 
 
@@ -39,6 +38,8 @@ def _block_height(block: Block, size: float, chars_per_line: int) -> float:
     line = size * 1.22
     height = (size + 1) * 1.22 + size * 0.7
     for item in block.lines:
+        if item.kind == "note":
+            continue
         rows = 1 if item.kind == "chords" else max(1, math.ceil(len(item.text) / chars_per_line))
         height += rows * line
     return height
@@ -133,9 +134,9 @@ def _write_header(section, song: Song):
         paragraph.paragraph_format.space_after = Pt(0)
 
 
-def _write_footer(section, has_unsure):
+def _write_footer(section):
     footer = section.footer
-    lines = LEGEND + ([UNSURE_LEGEND] if has_unsure else [])
+    lines = LEGEND
     for index, text in enumerate(lines):
         paragraph = footer.paragraphs[0] if index == 0 else footer.add_paragraph()
         paragraph.paragraph_format.space_after = Pt(0)
@@ -144,37 +145,17 @@ def _write_footer(section, has_unsure):
         run.font.size = Pt(7.5)
         if text.startswith("*Roxo"):
             run.font.color.rgb = DYNAMICS_COLOR
-        if text.startswith("*Verde"):
-            run.font.highlight_color = WD_COLOR_INDEX.BRIGHT_GREEN
 
 
-def _add_runs(paragraph, text, unsure=()):
-    """Escreve o texto, com dúvidas a verde e indicações entre parênteses a roxo."""
-    marks = []
-    for match in re.finditer(r"\([^)]*\)", text):
-        marks.append((match.start(), match.end(), "note"))
-    position = 0
-    for chord in unsure:
-        match = re.compile(rf"(?<!\S){re.escape(chord)}(?=\s|\||$)").search(text, position)
-        if match:
-            marks.append((match.start(), match.end(), "unsure"))
-            position = match.end()
-    marks.sort()
-    cursor = 0
-    for start, end, kind in marks:
-        if start < cursor:
-            continue
-        if start > cursor:
-            paragraph.add_run(text[cursor:start])
-        run = paragraph.add_run(text[start:end])
-        if kind == "note":
-            run.font.color.rgb = DYNAMICS_COLOR
-            run.italic = True
-        else:
-            run.font.highlight_color = WD_COLOR_INDEX.BRIGHT_GREEN
-        cursor = end
-    if cursor < len(text):
-        paragraph.add_run(text[cursor:])
+ANNOTATION_RE = re.compile(r"\s*\([^)]*\)")
+
+
+def without_annotations(text: str) -> str:
+    """Por agora o grupo não usa anotações de dinâmica na cifra: ficam de fora do Word.
+
+    Quando voltarem a ser usadas, devem ir no bloco certo, com a letra e a cor roxa da legenda do rodapé.
+    """
+    return ANNOTATION_RE.sub("", text).rstrip()
 
 
 def build_sheet_docx(song: Song) -> tuple[bytes, BuildReport]:
@@ -196,28 +177,22 @@ def build_sheet_docx(song: Song) -> tuple[bytes, BuildReport]:
     _style(document, "Secção", size + 1, bold=True)
     _style(document, "Notas", size, CHORD_COLOR)
     _style(document, "Letra", size, RGBColor(0, 0, 0))
-    has_unsure = any(block.unsure_name or any(line.unsure for line in block.lines) for block in song.blocks)
     _write_header(section, song)
-    _write_footer(section, has_unsure)
+    _write_footer(section)
     body = document.paragraphs[0] if document.paragraphs else None
     for index, block in enumerate(song.blocks):
         title = body if (index == 0 and body is not None) else document.add_paragraph()
         title.style = document.styles["Secção"]
         if index:
             title.paragraph_format.space_before = Pt(size * 0.7)
-        title_run = title.add_run(block.title)
-        if block.unsure_name:
-            title_run.font.highlight_color = WD_COLOR_INDEX.BRIGHT_GREEN
-        if block.note:
-            title.add_run(" ")
-            note = title.add_run(block.note)
-            note.font.color.rgb = DYNAMICS_COLOR
-            note.italic = True
+        title.add_run(block.title)
         paragraphs = [title]
         for line in block.lines:
-            style = {"chords": "Notas", "lyrics": "Letra", "note": "Letra"}[line.kind]
+            if line.kind == "note":
+                continue
+            style = "Notas" if line.kind == "chords" else "Letra"
             paragraph = document.add_paragraph(style=style)
-            _add_runs(paragraph, line.text, line.unsure)
+            paragraph.add_run(without_annotations(line.text) if line.kind == "chords" else line.text)
             paragraphs.append(paragraph)
         for paragraph in paragraphs[:-1]:
             paragraph.paragraph_format.keep_with_next = True

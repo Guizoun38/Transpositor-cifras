@@ -8,7 +8,7 @@ from application.models import ConversionRequest
 from domain.errors import InvalidConversionRequestError
 from domain.models import ConversionMode
 from domain.music import transpose_chord
-from domain.sheet import Block, Line, Song, SongMeta, collapse_repeats, parse_sheet_text
+from domain.sheet import Block, Line, Song, SongMeta, doubts, organize_blocks, parse_sheet_text
 from infrastructure.docx_builder import BuildReport, build_sheet_docx
 
 KEY = r"([A-G](?:#|b)?m?)"
@@ -23,6 +23,7 @@ class SheetFile:
     filename: str
     data: bytes
     report: BuildReport
+    doubts: tuple[str, ...] = ()
 
 
 def transpose_blocks(blocks: list[Block], source_key: str, target_key: str) -> list[Block]:
@@ -60,12 +61,13 @@ def create_sheets(meta: SongMeta, text: str, chords_key: str, singers: list[tupl
         raise InvalidConversionRequestError("Cole a letra com os acordes.")
     if not singers:
         raise InvalidConversionRequestError("Escolha pelo menos uma pessoa que canta e o tom.")
-    blocks = collapse_repeats(parse_sheet_text(text, chords_key))
+    blocks = organize_blocks(parse_sheet_text(text, chords_key))
     files = []
     for singer, key in singers:
-        song = Song(replace(meta, singer=singer, singer_key=key), transpose_blocks(blocks, chords_key, key))
+        song_blocks = transpose_blocks(blocks, chords_key, key)
+        song = Song(replace(meta, singer=singer, singer_key=key), song_blocks)
         data, report = build_sheet_docx(song)
-        files.append(SheetFile(singer, key, _filename(meta, singer, key), data, report))
+        files.append(SheetFile(singer, key, _filename(meta, singer, key), data, report, tuple(doubts(song_blocks))))
     return files
 
 

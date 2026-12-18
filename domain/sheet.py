@@ -14,7 +14,7 @@ SECTION_NAMES = {
     "interlúdio": "Interlúdio", "interludio": "Interlúdio", "interlude": "Interlúdio",
     "instrumental": "Instrumental", "solo": "Instrumental", "intrumental": "Instrumental",
     "instrumental ponte": "Instrumental Ponte", "intrumental ponte": "Instrumental Ponte",
-    "ponte": "Ponte", "bridge": "Ponte", "final": "Final", "outro": "Final", "tag": "Final",
+    "ponte": "Ponte", "bridge": "Ponte", "final": "Final", "outro": "Final", "tag": "Tag", "vamp": "Vamp",
 }
 SHARP_TO_FLAT = {"A#": "Bb", "C#": "Db", "D#": "Eb", "F#": "Gb", "G#": "Ab"}
 UNSURE_MARK = "?"
@@ -167,19 +167,53 @@ def _strip_lyric_indent(blocks):
                 above.text = above.text[min(indent, lead):]
 
 
-def collapse_repeats(blocks: list[Block]) -> list[Block]:
-    """Um bloco igual a um anterior com o mesmo nome fica só com o título (regra do grupo)."""
-    seen = {}
-    result = []
+def base_name(name: str) -> str:
+    return re.sub(r"\s*\d+$", "", name)
+
+
+def organize_blocks(blocks: list[Block]) -> list[Block]:
+    """Regras do grupo para numerar e repetir blocos.
+
+    - O mesmo bloco (mesma letra e mesmos acordes) volta a aparecer só com o título.
+    - Se o mesmo tipo de bloco muda (outra letra ou outros acordes), passa a ser numerado:
+      Verso 1, Verso 2, Refrão 1, Refrão 2...
+    - Se só existe uma versão, fica sem número: Refrão, Refrão, Refrão.
+    """
+    variants: dict[str, list] = {}
+    chosen = []
     for block in blocks:
+        base = base_name(block.name)
+        options = variants.setdefault(base, [])
         signature = block.signature()
-        if signature and seen.get(block.name) == signature:
-            result.append(Block(block.name, block.repeat, block.note, [], block.unsure_name))
+        if not signature:
+            chosen.append((block, base, len(options) - 1 if options else None, False))
             continue
-        if signature:
-            seen.setdefault(block.name, signature)
-        result.append(block)
+        if signature in options:
+            chosen.append((block, base, options.index(signature), False))
+        else:
+            options.append(signature)
+            chosen.append((block, base, len(options) - 1, True))
+    result = []
+    for block, base, index, first in chosen:
+        if index is None:
+            result.append(block)
+            continue
+        name = f"{base} {index + 1}" if len(variants[base]) > 1 else base
+        lines = block.lines if first else []
+        result.append(Block(name, block.repeat, block.note, lines, block.unsure_name))
     return result
+
+
+
+def doubts(blocks: list[Block]) -> list[str]:
+    """O que convém confirmar, para mostrar no ecrã (não vai para o Word)."""
+    found = []
+    for block in blocks:
+        if block.unsure_name:
+            found.append(f"o nome do bloco {block.title}")
+        for line in block.lines:
+            found.extend(f"o acorde {chord} em {block.title}" for chord in line.unsure)
+    return found
 
 
 def song_to_text(blocks: list[Block]) -> str:

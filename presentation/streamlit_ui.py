@@ -9,16 +9,17 @@ from application.sheet_creation import create_sheets, read_existing_docx, standa
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
-from domain.sheet import SINGERS, SongMeta, collapse_repeats, parse_sheet_text, song_to_text
+from domain.sheet import SINGERS, SongMeta, organize_blocks, parse_sheet_text, song_to_text
 
 LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.CHORDS_TO_NASHVILLE: "Acordes para Nashville",
           ConversionMode.NASHVILLE_TO_CHORDS: "Nashville para acordes"}
 OTHER_SINGER = "Outra pessoa…"
 SHEET_HELP = (
-    "Escreva cada bloco com o nome entre parênteses retos, por exemplo [Verso 1], [Refrão] 2x. "
-    "Ponha os acordes na linha de cima da letra. Escreva ? logo a seguir a um acorde de que não "
-    "tem a certeza (ex.: Am7?): fica a verde. Texto entre parênteses, como (break), fica a roxo."
+    "Escreva cada bloco com o nome entre parênteses retos, por exemplo [Verso], [Refrão] 2x. "
+    "Ponha os acordes na linha de cima da letra. Um bloco igual a um anterior fica só com o título; "
+    "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
+    "Escreva ? a seguir a um acorde de que não tem a certeza (ex.: Am7?): a app avisa no ecrã."
 )
 
 
@@ -81,6 +82,8 @@ def _show_files(files):
         else:
             st.warning(message + ". Não cabe numa página sem ficar pequena demais: "
                        "junte blocos repetidos (só o título, ex.: [Refrão] 2x) ou corte linhas.")
+        if item.doubts:
+            st.info("Convém confirmar: " + "; ".join(item.doubts) + ".")
         st.download_button(f"Descarregar {item.filename}", item.data, item.filename, key=f"dl_{item.filename}")
     if len(files) > 1:
         buffer = io.BytesIO()
@@ -91,7 +94,7 @@ def _show_files(files):
 
 
 def _use_standard_text(text: str, key: str):
-    st.session_state.sheet_text = song_to_text(collapse_repeats(parse_sheet_text(text, key)))
+    st.session_state.sheet_text = song_to_text(organize_blocks(parse_sheet_text(text, key)))
 
 
 def _create_tab():

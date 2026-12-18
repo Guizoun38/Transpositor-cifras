@@ -3,7 +3,7 @@ import io
 from docx import Document
 
 from application.sheet_creation import create_sheets, read_existing_docx, standardize_docx
-from domain.sheet import SongMeta, collapse_repeats, parse_sheet_text, song_to_text
+from domain.sheet import SongMeta, organize_blocks, parse_sheet_text, song_to_text
 from infrastructure.docx_builder import FONT_SIZES
 
 PASTED = """[Intro] C  G  Am  F
@@ -35,9 +35,32 @@ def test_pasted_text_is_split_into_named_blocks():
 
 
 def test_repeated_block_keeps_only_its_title():
-    blocks = collapse_repeats(parse_sheet_text(PASTED, "C"))
+    blocks = organize_blocks(parse_sheet_text(PASTED, "C"))
     assert blocks[-1].title == "[Refrão] 2x"
     assert blocks[-1].lines == []
+
+
+def _titles(text):
+    return [(b.title, len(b.lines)) for b in organize_blocks(parse_sheet_text(text, "C"))]
+
+
+def test_same_chords_but_new_lyrics_is_a_new_numbered_verse():
+    text = "[Verso]\nC   G\nPrimeira letra\n[Refrão]\nF  G\nCoro\n[Verso]\nC   G\nSegunda letra\n[Refrão]\nF  G\nCoro"
+    assert _titles(text) == [("[Verso 1]", 2), ("[Refrão]", 2), ("[Verso 2]", 2), ("[Refrão]", 0)]
+
+
+def test_chorus_with_other_chords_becomes_chorus_2_and_repeats_point_to_it():
+    text = ("[Refrão]\nF  G\nCoro\n[Refrão]\nF  Am\nCoro\n[Refrão] 2x\n[Refrão]\nF  G\nCoro")
+    assert _titles(text) == [("[Refrão 1]", 2), ("[Refrão 2]", 2), ("[Refrão 2] 2x", 0), ("[Refrão 1]", 0)]
+
+
+def test_doubts_and_annotations_do_not_go_into_the_word_file():
+    files = create_sheets(SongMeta("Teste"), "[Verso]\nC    G?   (break)\nLetra\n(só voz)", "C", [("Guilherme", "C")])
+    document = Document(io.BytesIO(files[0].data))
+    assert [p.text for p in document.paragraphs] == ["[Verso]", "C    G", "Letra"]
+    highlighted = [r for p in document.paragraphs for r in p.runs if r.font.highlight_color]
+    assert highlighted == []
+    assert files[0].doubts == ("o acorde G em [Verso]",)
 
 
 def test_sharps_become_flats_in_flat_keys_and_are_flagged():
@@ -70,8 +93,9 @@ def test_one_sheet_per_singer_in_their_key():
 
 
 def test_long_song_reports_that_it_does_not_fit_instead_of_shrinking_too_much():
-    verse = "\n".join(["C         G          Am        F", "Uma linha inventada para encher a página"] * 4)
-    text = "\n".join(f"[Verso {i}]\n{verse}" for i in range(1, 20))
+    def verse(i):
+        return "\n".join(["C         G          Am        F", f"Linha {i} inventada para encher a página"] * 4)
+    text = "\n".join(f"[Verso]\n{verse(i)}" for i in range(1, 20))
     files = create_sheets(SongMeta("Longa"), text, "C", [("Guilherme", "C")])
     assert files[0].report.font_size == FONT_SIZES[-1]
     assert not files[0].report.fits_one_page
