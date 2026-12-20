@@ -73,3 +73,12 @@ def test_written_bars_get_the_beats():
     assert chords_to_bars(blocks)[0].lines[0].text == "| A / E/G# / | F#m /// |"
     blocks = parse_sheet_text("[Intro]\n| D / D4 / | D /// |\n[Verso]\nA\nLetra", "A")
     assert chords_to_bars(blocks)[0].lines[0].text == "| D / D4 / | D /// |"
+
+
+def test_bass_inversion_is_the_same_chorus():
+    text = ("[Refrão]\nG        Am       C      D\nTeu amor não falha\n"
+            "[Verso]\nEm   C\nOutra letra\n"
+            "[Refrão]\nG/B      Am7      C      D4\nTeu amor não falha\n"
+            "[Refrão]\nEm       Am       C      D\nTeu amor não falha\n")
+    names = [block.name for block in organize_blocks(parse_sheet_text(text, "G"))]
+    assert names == ["Refrão 1", "Verso", "Refrão 1", "Refrão 2"]

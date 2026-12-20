@@ -7,11 +7,12 @@ from application.conversion import convert_musical_text
 from application.models import ConversionRequest
 from domain.errors import InvalidConversionRequestError
 from domain.models import ConversionMode
-from domain.music import transpose_chord
+from domain.music import is_chord_line, transpose_chord
 from docx.oxml.ns import qn
 
 from domain.sheet import (SINGERS, Block, Line, Song, SongMeta, chords_to_bars, split_artist, doubts, medley_songs,
                           organize_blocks, parse_sheet_text)
+from infrastructure.chord_align import spaces_from_positions
 from infrastructure.docx_builder import BuildReport, build_sheet_docx
 
 KEY = r"([A-G](?:#|b)?m?)"
@@ -121,6 +122,22 @@ def _paragraph_lines(paragraph) -> list[str]:
     return parts
 
 
+def _tabbed_chords(paragraph, following) -> str | None:
+    """Acordes que a app pôs em tabulações (por cima da sílaba certa) voltam a ser texto com espaços."""
+    stops = [stop.position.pt for stop in paragraph.paragraph_format.tab_stops]
+    text = paragraph.text
+    if not stops or "\t" not in text or following is None or not is_chord_line(text.replace("\t", " ")):
+        return None
+    pieces = text.split("\t")
+    if len(pieces) - 1 > len(stops):
+        return None
+    parts = [(0.0, pieces[0])] if pieces[0].strip() else []
+    parts += [(stop, piece.strip()) for stop, piece in zip(sorted(stops), pieces[1:]) if piece.strip()]
+    size = next((run.font.size.pt for run in paragraph.runs if run.font.size), None) or \
+        (paragraph.style.font.size.pt if paragraph.style.font.size else 10)
+    return spaces_from_positions(parts, following.text, size)
+
+
 def _is_medley_title(paragraph) -> bool:
     """O nome de uma música dentro de um medley: linha a negrito e realçada (amarelo), que não é um [bloco]."""
     text = paragraph.text.strip()
@@ -135,12 +152,14 @@ def read_docx_songs(file_data: bytes) -> list[tuple[SongMeta, str, str]]:
     from docx.text.paragraph import Paragraph
     document = Document(io.BytesIO(file_data))
     groups: list[list[str]] = [[]]
-    for element in document.element.body.iterchildren():
-        if element.tag != qn("w:p"):
-            continue
+    elements = [element for element in document.element.body.iterchildren() if element.tag == qn("w:p")]
+    for position, element in enumerate(elements):
         paragraph = Paragraph(element, document)
+        following = Paragraph(elements[position + 1], document) if position + 1 < len(elements) else None
         if _is_medley_title(paragraph):
             groups[-1].append(f"# {paragraph.text.strip()}")
+        elif (tabbed := _tabbed_chords(paragraph, following)) is not None:
+            groups[-1].append(tabbed)
         else:
             groups[-1].extend(_paragraph_lines(paragraph))
         properties = element.find(qn("w:pPr"))
