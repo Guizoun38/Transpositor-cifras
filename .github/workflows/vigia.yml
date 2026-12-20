@@ -1,0 +1,40 @@
+# Vigia: garante que o "Atualizar Excel da setlist" corre de 15 em 15 minutos.
+# O agendamento do GitHub não é fiável (a 19-20/12 correu só de 3 em 3 ou de 6 em 6 horas), por isso
+# este trabalho fica ~5h45 a lançar a atualização de 15 em 15 minutos e, no fim, lança-se a si próprio
+# outra vez. O agendamento abaixo só serve para o arrancar de novo se a corrente se partir.
+name: Vigia da atualização
+
+on:
+  schedule:
+    - cron: "3 */2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: vigia
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  vigiar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Lançar a atualização de 15 em 15 minutos
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for volta in $(seq 1 23); do
+            echo "Volta $volta: $(date -u +%H:%M) UTC"
+            gh workflow run atualizar-excel.yml --ref main || echo "Não consegui lançar desta vez; tento daqui a 15 minutos."
+            sleep 900
+          done
+      - name: Continuar a vigiar
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run vigia.yml --ref main
