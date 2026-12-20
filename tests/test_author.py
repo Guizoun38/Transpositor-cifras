@@ -45,3 +45,14 @@ def test_author_label_is_bold():
     header = Document(__import__("io").BytesIO(sheet.data)).sections[0].header
     line = next(p for p in header.paragraphs if "Autor" in p.text)
     assert [r.text for r in line.runs if r.bold][:2] == ["Artista/Banda: ", "Autor: "]
+
+
+def test_version_in_title_and_file_name():
+    from domain.sheet import version_title
+    assert version_title("O Teu Amor Não Falha", "Templo Soul") == "O Teu Amor Não Falha (Versão Templo Soul)"
+    assert version_title("O Teu Amor Não Falha", "versão do Templo Soul") == "O Teu Amor Não Falha (Versão Templo Soul)"
+    assert version_title("O Teu Amor Não Falha", "") == "O Teu Amor Não Falha"
+    meta = SongMeta(version_title("O Teu Amor Não Falha", "Templo Soul"), "Templo Soul", "A", "", "4/4",
+                    "https://youtu.be/x", author="Nívia Soares")
+    sheet = create_sheets(meta, TEXT, "A", [("Guilherme", "A")])[0]
+    assert sheet.filename.startswith("O Teu Amor Não Falha (Versão Templo Soul) - Guilherme - Tom A")

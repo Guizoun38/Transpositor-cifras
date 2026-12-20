@@ -13,7 +13,7 @@ from application.sheet_creation import (create_sheets, detect_key, learn_column_
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
-from domain.sheet import (SINGERS, SongMeta, artist_line, bars_with_notes, composer, same_person, chords_to_bars, guess_key, organize_blocks, parse_sheet_text, song_head,
+from domain.sheet import (SINGERS, SongMeta, version_title, artist_line, bars_with_notes, composer, same_person, chords_to_bars, guess_key, organize_blocks, parse_sheet_text, song_head,
                           song_to_text)
 from infrastructure.bpm_lookup import find_bpm, search_link
 from infrastructure.docx_fonts import use_calibri
@@ -204,6 +204,9 @@ def _create_tab():
     artist = columns[1].text_input("Artista/Banda (quem interpreta)")
     author = columns[2].text_input("Autor (quem compôs)", help="Deixe vazio se for o mesmo que o artista. "
                                    "Se o texto colado do Cifra Club tiver \"Composição de…\", a app usa esse nome.")
+    version = st.text_input("Versão (opcional)", placeholder="ex.: Templo Soul",
+                            help="Só quando o grupo toca outra versão além da original. O nome fica "
+                                 "\"O Teu Amor Não Falha (Versão Templo Soul)\". Vazio = versão original.")
     columns = st.columns(3)
     original_key = columns[0].selectbox("Tom original", [""] + TONES, placeholder="Escolha o tom") or ""
     _fill_bpm(title, artist)
@@ -242,7 +245,7 @@ def _create_tab():
     singers = _singer_picker("create", chords_key)
     if st.button("Criar cifras", type="primary"):
         try:
-            meta = SongMeta(title.strip(), artist.strip(), original_key, bpm.strip(), time_signature.strip(), link.strip(),
+            meta = SongMeta(version_title(title, version), artist.strip(), original_key, bpm.strip(), time_signature.strip(), link.strip(),
                             author=author)
             st.session_state.created = create_sheets(meta, text, chords_key, singers)
         except ValueError as exc:

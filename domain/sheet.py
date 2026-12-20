@@ -295,6 +295,14 @@ def split_artist(text: str) -> tuple[str, str]:
     return parts[0].strip(), (parts[1].strip() if len(parts) > 1 else "")
 
 
+def version_title(title: str, version: str = "") -> str:
+    """Regra do Gui: outra versão da mesma música leva "(Versão X)" à frente do nome; sem nada = a original."""
+    title, version = title.strip(), re.sub(r"^\(?\s*vers[ãa]o\s*(d[aoe]s?\s+)?", "", version.strip(), flags=re.I).rstrip(")").strip()
+    if not version or re.search(r"\(vers[ãa]o", title, re.I):
+        return title
+    return f"{title} (Versão {version})"
+
+
 def song_head(text: str) -> list[str]:
     """As linhas do topo que o Cifra Club põe antes da cifra: título e autor."""
     lines = [line.strip() for line in INVISIBLE_RE.sub("", text).splitlines()]
@@ -483,10 +491,35 @@ def fix_common_mistakes(blocks: list[Block]) -> list[Block]:
     return result
 
 
+def _chord_core(chord: str) -> str:
+    """O "corpo" do acorde: a nota e se é menor/diminuto. G, G/B, G7 e Gsus4 contam como G (regra do Gui:
+    uma inversão do baixo ou uma variante da nota não fazem um refrão novo)."""
+    try:
+        root, suffix, _ = parse_chord(chord.rstrip("?"))
+    except Exception:  # não é um acorde
+        return chord
+    if re.match(r"(dim|º|°|o(?![a-z]))", suffix or ""):
+        return root + "º"
+    return root + ("m" if re.match(r"m(?!aj)", suffix or "") else "")
+
+
+def core_signature(block: Block):
+    """Assinatura para numerar: a letra e a sequência dos acordes, sem baixos nem variantes."""
+    result = []
+    for kind, text in block.signature():
+        if kind == "chords":
+            tokens = [_chord_core(token) for token in text.replace("|", " ").split() if not re.fullmatch(r"/+|%", token)]
+            # A mesma nota repetida seguida (G G/B -> G G) conta uma vez: só a sequência importa.
+            text = " ".join(token for index, token in enumerate(tokens) if index == 0 or token != tokens[index - 1])
+        result.append((kind, text))
+    return tuple(result)
+
+
 def organize_blocks(blocks: list[Block]) -> list[Block]:
     """Regras do grupo para numerar e repetir blocos.
 
-    - O mesmo bloco (mesma letra e mesmos acordes) volta a aparecer só com o título.
+    - O mesmo bloco (mesma letra e mesmos acordes) volta a aparecer só com o título. Um baixo invertido
+      (G -> G/B) ou uma variante (G -> G7) não conta como acordes diferentes.
     - Se o mesmo tipo de bloco muda (outra letra ou outros acordes), passa a ser numerado:
       Verso 1, Verso 2, Refrão 1, Refrão 2...
     - Se só existe uma versão, fica sem número: Refrão, Refrão, Refrão.
@@ -497,7 +530,7 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
     for block in fix_common_mistakes(blocks):
         base = (block.song, base_name(block.name))
         options = variants.setdefault(base, [])
-        signature = block.signature()
+        signature = core_signature(block)
         if not signature:
             # Só o título: "[Ponte 1] 6x" volta a ser a Ponte 1, não a última Ponte que apareceu.
             last = len(options) - 1 if options else None

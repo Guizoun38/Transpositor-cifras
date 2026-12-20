@@ -44,6 +44,10 @@ CSS = """
   .stTabs [data-testid="stTabPanel"] { padding: 1rem .9rem; border-radius: 16px; }
   .cp-hero p { font-size: .95rem; }
 }
+/* Letra com acordes: letra de largura fixa, como no Cifra Club, para os acordes ficarem por cima da sílaba
+   certa; as linhas compridas não partem. */
+[data-testid="stTextArea"] textarea { font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace !important;
+  font-size: .86rem; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 8; }
 </style>
 """
 

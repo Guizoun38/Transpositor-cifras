@@ -57,7 +57,7 @@ def test_chorus_with_other_chords_becomes_chorus_2_and_repeats_point_to_it():
 def test_doubts_and_annotations_do_not_go_into_the_word_file():
     files = create_sheets(SongMeta("Teste", link="https://example.com"), "[Verso]\nC    G?   (break)\nLetra\n(só voz)", "C", [("Guilherme", "C")])
     document = Document(io.BytesIO(files[0].data))
-    assert [p.text for p in document.paragraphs] == ["[Verso]", "C    G", "Letra"]
+    assert [p.text for p in document.paragraphs] == ["[Verso]", "C\tG", "Letra"]  # acordes em tabulações, por cima da sílaba
     highlighted = [r for p in document.paragraphs for r in p.runs if r.font.highlight_color]
     assert highlighted == []
     assert files[0].doubts == ("o acorde G em [Verso]",)
@@ -117,7 +117,7 @@ def test_existing_group_docx_is_read_and_standardized():
         "Canção Antiga", "Banda Y", "A", "130", "Ap Daniela", "F")
     files = standardize_docx(source.getvalue(), [("Pra. Erika", "G")])
     body = [p.text for p in Document(io.BytesIO(files[0].data)).paragraphs]
-    assert body[:5] == ["[Intro] 2x", "| Em /// | C /// |", "[Verso] 2x", "Em        C", "    Uma letra inventada"]
+    assert body[:5] == ["[Intro] 2x", "| Em /// | C /// |", "[Verso] 2x", "Em\tC", "    Uma letra inventada"]
     assert _header(files[0].data)[3] == "Pra. Erika – Tom G"
 
 

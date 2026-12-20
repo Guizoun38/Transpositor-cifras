@@ -17,6 +17,7 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 from domain.column_break import choose_column_break
+from infrastructure.chord_align import chord_positions
 from domain.sheet import Block, Song, artist_line, song_map, without_annotations, without_lyric_annotations
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "modelo_cifra.docx"
@@ -142,6 +143,22 @@ def _add_hyperlink(paragraph, url, text):
     paragraph._p.append(link)
 
 
+def _aligned_chords(paragraph, chords: str, lyric: str, size: float):
+    """Cada acorde numa tabulação por cima da sílaba certa (a Calibri não tem letras da mesma largura)."""
+    positions = chord_positions(chords, lyric, size)
+    if not positions:
+        paragraph.add_run(chords)
+        return
+    text = ""
+    for x, chord in positions:
+        if x < 0.5 and not text:
+            text = chord  # acorde logo no início da linha
+            continue
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Pt(x))
+        text += "\t" + chord
+    paragraph.add_run(text)
+
+
 def _tight(paragraph):
     paragraph.paragraph_format.space_before = Pt(0)
     paragraph.paragraph_format.space_after = Pt(0)
@@ -240,12 +257,15 @@ def build_sheet_docx(song: Song) -> tuple[bytes, BuildReport]:
         run.bold = True
         run.font.size = Pt(size + 1)
         paragraphs = [title]
-        for line in block.lines:
-            if line.kind == "note":
-                continue
+        lines = [line for line in block.lines if line.kind != "note"]
+        for index, line in enumerate(lines):
             style = "Notas" if line.kind == "chords" else "Letra"
             paragraph = _tight(document.add_paragraph(style=style))
-            paragraph.add_run(without_annotations(line.text) if line.kind == "chords" else without_lyric_annotations(line.text))
+            following = lines[index + 1] if index + 1 < len(lines) else None
+            if line.kind == "chords" and following is not None and following.kind == "lyrics":
+                _aligned_chords(paragraph, without_annotations(line.text), without_lyric_annotations(following.text), size)
+            else:
+                paragraph.add_run(without_annotations(line.text) if line.kind == "chords" else without_lyric_annotations(line.text))
             paragraphs.append(paragraph)
         for paragraph in paragraphs[:-1]:
             paragraph.paragraph_format.keep_with_next = True
