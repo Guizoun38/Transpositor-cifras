@@ -281,10 +281,13 @@ def same_person(a: str, b: str) -> bool:
 
 
 def artist_line(artist: str, author: str) -> str:
-    """Regra do Gui: o artista/banda é quem interpreta; o autor só se escreve se for outra pessoa."""
-    if author.strip() and not same_person(artist, author):
-        return f"{artist} · Autor: {author.strip()}" if artist.strip() else f"Autor: {author.strip()}"
-    return artist
+    """Regra do Gui: o artista/banda é quem interpreta; o autor só se escreve se for outra pessoa.
+
+    Se só há um nome, seja artista ou autor, é essa pessoa que interpreta."""
+    artist, author = artist.strip(), author.strip()
+    if artist and author and not same_person(artist, author):
+        return f"{artist} · Autor: {author}"
+    return artist or author
 
 
 def split_artist(text: str) -> tuple[str, str]:
@@ -318,6 +321,12 @@ def song_head(text: str) -> list[str]:
     else:
         return []
     return head
+
+
+def head_artist(text: str, title: str) -> str:
+    """O artista que o Cifra Club põe por baixo do nome da música, se a 1.ª linha for mesmo esse nome."""
+    head = song_head(text)
+    return head[1] if len(head) == 2 and title.strip() and same_person(head[0], title) else ""
 
 
 def _without_head(raw_lines: list[str]) -> list[str]:

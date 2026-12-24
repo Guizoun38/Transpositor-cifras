@@ -174,10 +174,9 @@ def _write_header(document, section, song: Song):
     line = _tight(header.add_paragraph(style="Normal"))
     line.add_run("Artista/Banda: ").bold = True
     who = artist_line(meta.artist, meta.author)
-    if " · Autor: " in who or who.startswith("Autor: "):  # regra do Gui: "Autor:" a negrito, como "Artista/Banda:"
+    if " · Autor: " in who:  # regra do Gui: "Autor:" a negrito, como "Artista/Banda:"
         artist, author = who.split("Autor: ", 1)
-        if artist:
-            line.add_run(artist).italic = True
+        line.add_run(artist).italic = True
         line.add_run("Autor: ").bold = True
         who = author
     details = f"{who} - Tom {meta.original_key}" if meta.original_key else who
