@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from application.catalog import WrongPassword, download_package, open_package
-from application.event import build_event, next_sunday, retune
+from application.event import build_event, next_sunday, numbers_filename, retune, to_numbers
 from application.models import ConversionRequest
 from application.zip_files import zip_for_windows
 from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_docx_songs,
@@ -13,7 +13,7 @@ from application.sheet_creation import (create_sheets, detect_key, learn_column_
 from application.use_cases import process_document
 from domain.models import ConversionMode
 from domain.music import TONES
-from domain.sheet import (SINGERS, SongMeta, version_title, artist_line, bars_with_notes, composer, same_person, chords_to_bars, guess_key, organize_blocks, parse_sheet_text, song_head,
+from domain.sheet import (SINGERS, SongMeta, version_title, artist_line, bars_with_notes, composer, chords_to_bars, guess_key, head_artist, organize_blocks, parse_sheet_text, song_head,
                           song_to_text)
 from infrastructure.bpm_lookup import find_bpm, search_link
 from infrastructure.docx_fonts import use_calibri
@@ -25,6 +25,8 @@ LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.NASHVILLE_TO_CHORDS: "Nashville para acordes"}
 OTHER_SINGER = "Outra pessoa…"
 OTHER_EVENT = "Outro…"
+# Acordes, números ou os dois: para cada opção, os ficheiros a fazer (True = em números do Nashville).
+FORMATS = {"Acordes": [False], "Nashville (números)": [True], "Os dois": [False, True]}
 EVENT_NAMES = ["Culto de Domingo", "Ensaio", "Reunião de Membros", "Conferência", "Vigília", OTHER_EVENT]
 SHEET_HELP = (
     "Pode colar o texto copiado do Cifra Club: as linhas de tablatura e de créditos saem sozinhas. "
@@ -166,7 +168,14 @@ def _singer_picker(prefix: str, default_key: str = "C") -> list[tuple[str, str]]
     return singers
 
 
-def _show_files(files):
+def _versions(item, formats) -> list[tuple[str, bytes, str]]:
+    """A mesma cifra em acordes e/ou em números: (texto do botão, Word, nome do ficheiro)."""
+    label = f"{item.singer} – Tom {item.key}"
+    return [(f"{label} – Nashville", to_numbers(item.data), numbers_filename(item.filename)) if numbers
+            else (label, item.data, item.filename) for numbers in formats]
+
+
+def _show_files(files, formats=(False,)):
     for item in files:
         message = f"{item.singer} – Tom {item.key}: letra {item.report.font_size:g} pt"
         if item.report.fits_one_page:
@@ -178,20 +187,23 @@ def _show_files(files):
             st.caption(f"A coluna 2 começa em {item.report.column_break_before}.")
         if item.doubts:
             st.info("Convém confirmar: " + "; ".join(item.doubts) + ".")
-        _download(f"{item.singer} – Tom {item.key}", item.data, item.filename, f"dl_{item.filename}")
+        for label, data, filename in _versions(item, formats):
+            _download(label, data, filename, f"dl_{filename}")
     if len(files) > 1:
         pairs = []
-        for item in files:
-            word = use_calibri(item.data)
-            pairs.append((item.filename, word))
+        for _, data, filename in (version for item in files for version in _versions(item, formats)):
+            word = use_calibri(data)
+            pairs.append((filename, word))
             pdf = _pdf_of(word)
             if pdf:
-                pairs.append((item.filename[:-5] + ".pdf", pdf))
+                pairs.append((filename[:-5] + ".pdf", pdf))
         st.download_button("Descarregar todas, Word e PDF (zip)", zip_for_windows(pairs), "cifras.zip",
                            key=f"zip_{files[0].filename}")
 
 
-def _use_standard_text(text: str, key: str, time_signature: str = "4/4"):
+def _use_standard_text(text: str, key: str, time_signature: str = "4/4", artist: str = "", author: str = ""):
+    # O texto arrumado já não traz o artista nem o autor do Cifra Club: ficam guardados nos campos.
+    st.session_state.create_artist, st.session_state.create_author = artist, author
     blocks, passing = bars_with_notes(organize_blocks(parse_sheet_text(text, key)), time_signature or "4/4")
     st.session_state.sheet_text = song_to_text(blocks)
     st.session_state.passing_notes = passing
@@ -201,15 +213,15 @@ def _create_tab():
     st.caption("Cole a letra com os acordes. A app divide em blocos, aplica o padrão do grupo e cria um Word de uma página para cada pessoa que canta.")
     columns = st.columns(3)
     title = columns[0].text_input("Nome da música")
-    artist = columns[1].text_input("Artista/Banda (quem interpreta)")
-    author = columns[2].text_input("Autor (quem compôs)", help="Deixe vazio se for o mesmo que o artista. "
+    artist = columns[1].text_input("Artista/Banda (quem interpreta)", key="create_artist")
+    author = columns[2].text_input("Autor (quem compôs)", key="create_author", help="Se só houver um nome, ponha-o num dos dois campos: sai como Artista/Banda. "
                                    "Se o texto colado do Cifra Club tiver \"Composição de…\", a app usa esse nome.")
     version = st.text_input("Versão (opcional)", placeholder="ex.: Templo Soul",
                             help="Só quando o grupo toca outra versão além da original. O nome fica "
                                  "\"O Teu Amor Não Falha (Versão Templo Soul)\". Vazio = versão original.")
     columns = st.columns(3)
     original_key = columns[0].selectbox("Tom original", [""] + TONES, placeholder="Escolha o tom") or ""
-    _fill_bpm(title, artist)
+    _fill_bpm(title, artist.strip() or author)
     bpm = columns[1].text_input("Bpm", key="create_bpm")
     time_signature = columns[2].text_input("Compasso", "4/4")
     found = st.session_state.get("bpm_found")
@@ -218,7 +230,7 @@ def _create_tab():
                    "[GetSongBPM](https://getsongbpm.com). Confirme no YouTube ou na MultiTracks.")
     elif title.strip():
         st.caption("Não encontrei o Bpm sozinho. Ponha a música a tocar e use o botão abaixo, "
-                   f"ou [procure o Bpm na MultiTracks]({search_link(title, artist)}).")
+                   f"ou [procure o Bpm na MultiTracks]({search_link(title, artist.strip() or author)}).")
     if not st.session_state.get("create_bpm", "").strip():
         st.iframe(TAP_TEMPO, height=60)
     link = st.text_input("Link da música (YouTube, Spotify…) – obrigatório")
@@ -230,14 +242,18 @@ def _create_tab():
                               help="A app adivinha pelos acordes. Confirme: se estiver errado, a cifra sai noutro tom.")
     if text.strip() and found_key in TONES:
         st.caption(f"Pelos acordes, a app acha que está em {found_key}.")
-    author = author.strip() or composer(text)
-    if author and not same_person(author, artist):
-        st.caption(f"No cabeçalho vai ficar: {artist_line(artist.strip(), author)}")
+    if not artist.strip() and not author.strip():
+        artist = head_artist(text, title)
+    artist, author = artist.strip(), author.strip() or composer(text)
+    if artist or author:
+        st.caption(f"No cabeçalho vai ficar: Artista/Banda: {artist_line(artist, author)}")
+    elif text.strip():
+        st.warning("Falta o artista: escreva-o em Artista/Banda, senão essa linha do cabeçalho fica sem nome.")
     head = song_head(text)
     if head:
         st.caption("Tirei do topo o título e o autor (não são um bloco): " + " · ".join(head))
     if text.strip():
-        st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key, time_signature))
+        st.button("Arrumar o texto no padrão (para rever antes de criar)", on_click=_use_standard_text, args=(text, chords_key, time_signature, artist, author))
         if st.session_state.get("passing_notes"):
             st.info("Notas de passagem: pus " + ", ".join(st.session_state.passing_notes) + " no mesmo compasso do "
                     "acorde anterior, na 2.ª metade (ex.: | A / E/G# / |). Se entrar noutro tempo, mude as / na caixa: "
@@ -245,13 +261,14 @@ def _create_tab():
     singers = _singer_picker("create", chords_key)
     if st.button("Criar cifras", type="primary"):
         try:
-            meta = SongMeta(version_title(title, version), artist.strip(), original_key, bpm.strip(), time_signature.strip(), link.strip(),
+            meta = SongMeta(version_title(title, version), artist, original_key, bpm.strip(), time_signature.strip(), link.strip(),
                             author=author)
             st.session_state.created = create_sheets(meta, text, chords_key, singers)
         except ValueError as exc:
             st.error(str(exc))
     if st.session_state.get("created"):
-        _show_files(st.session_state.created)
+        kind = st.radio("Descarregar em", list(FORMATS), horizontal=True, key="create_format")
+        _show_files(st.session_state.created, FORMATS[kind])
 
 
 def _standardize_tab():
@@ -316,14 +333,13 @@ def _event_header():
                                  help="Vem sempre o próximo domingo. Pode escolher outro dia.")
     choice = columns[1].selectbox("Evento", EVENT_NAMES, help="O nome vai para o ficheiro, com _ no lugar dos espaços.")
     name = columns[1].text_input("Nome do evento", key="event_other_name") if choice == OTHER_EVENT else choice
-    kind = columns[2].radio("Formato", ["Acordes", "Nashville (números)", "Os dois"], horizontal=False)
+    kind = columns[2].radio("Formato", list(FORMATS), horizontal=False)
     return date, name, kind
 
 
 def _make_event(files, date, name, kind):
-    wanted = {"Acordes": [False], "Nashville (números)": [True], "Os dois": [False, True]}[kind]
     try:
-        st.session_state.event_files = [build_event(files, date, name, numbers) for numbers in wanted]
+        st.session_state.event_files = [build_event(files, date, name, numbers) for numbers in FORMATS[kind]]
     except ValueError as exc:
         st.error(str(exc))
 

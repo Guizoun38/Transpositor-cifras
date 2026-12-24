@@ -49,6 +49,11 @@ def to_numbers(file_data: bytes) -> bytes:
     return process_document(file_data, ".docx", request)
 
 
+def numbers_filename(filename: str) -> str:
+    """'Música - Ministro - Tom G.docx' -> 'Música - Ministro - Tom G - Nashville.docx'."""
+    return f"{filename.removesuffix('.docx')} - Nashville.docx"
+
+
 def _copy_links(element, source_part, target_part):
     """As hiperligações (o 'Botão para link da música') apontam para relações da parte de origem."""
     for node in element.iter():

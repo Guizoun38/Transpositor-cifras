@@ -89,6 +89,8 @@ publicar documentos reais no repositório.
 ### Melhorias de 18/12 (tarde)
 
 - O título e o autor que o Cifra Club põe no topo já não viram "Verso 1".
+- Se só houver um nome (artista ou autor), sai no cabeçalho como Artista/Banda.
+- As cifras criadas descarregam-se em acordes, em números do Nashville ou nos dois.
 - O tom dos acordes colados é adivinhado pelos próprios acordes (antes vinha sempre "C", e uma cifra em A saía em F#).
 - "Refrão Final" que é o refrão duas vezes fica `[Refrão] 2x`; um verso novo, com outros acordes, depois de dois refrões passa a Ponte (como dúvida).
 - Um bloco escrito só com compassos, quando já apareceu com letra, fica só o título.
