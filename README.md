@@ -114,3 +114,11 @@ A app junta tudo num Word, cada cifra numa página com o seu cabeçalho: `AAAA-M
 - De hora a hora, o robô do GitHub (`atualizar-excel.yml`) junta as cifras da pasta Cifras Acordes num pacote trancado com a palavra do grupo (segredo `CHAVE_CIFRAS`) e põe-no na release `cifras-dados`.
 - No separador "Setlist do evento", o ministro escreve a palavra do grupo, escolhe as músicas, a ordem, quem canta e o tom. Se mudar o tom, o site transpõe a cifra. Sai um Word e um PDF do evento.
 - Sem a palavra, o pacote não se lê. Se `CHAVE_CIFRAS` estiver também nos segredos do Streamlit, o site não a pede.
+
+## Editar cifra (página do Word no site)
+
+- Carrega-se um Word e ele aparece como página: colunas, cabeçalho, rodapé e acordes no sítio. Edita-se ali e descarrega-se em Word e PDF.
+- `infrastructure/docx_editor.py` transforma o Word numa lista simples de parágrafos (`open_for_editing`) e grava as alterações por cima do original (`save_edited`): o que não foi mexido fica igual byte a byte no `document.xml`.
+- `presentation/editor_cifra/` é o editor (HTML e JavaScript sem dependências). A letra vai dentro de `letra.css` (Carlito reduzida, licença OFL).
+- Ao corrigir a letra, os acordes por cima acompanham a sílaba. O "Mapa" do cabeçalho segue os blocos, se já estava certo com eles.
+- Só aceita Word: o PDF não guarda estilos nem tabulações.

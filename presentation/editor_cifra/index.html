@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor da cifra</title>
+<link rel="stylesheet" href="letra.css">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<div id="bar" role="toolbar" aria-label="Ferramentas do editor">
+  <div class="group">
+    <button data-do="undo" title="Anular (Ctrl+Z)" aria-label="Anular">↶</button>
+    <button data-do="redo" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button>
+  </div>
+  <div class="group">
+    <button data-do="b" title="Negrito (Ctrl+B)" aria-label="Negrito"><b>N</b></button>
+    <button data-do="i" title="Itálico (Ctrl+I)" aria-label="Itálico"><i>I</i></button>
+    <button data-do="u" title="Sublinhado (Ctrl+U)" aria-label="Sublinhado"><u>S</u></button>
+    <button data-do="hl" title="Realce amarelo" aria-label="Realce amarelo"><span class="mark">A</span></button>
+    <button data-do="smaller" title="Letra mais pequena" aria-label="Letra mais pequena">A−</button>
+    <button data-do="bigger" title="Letra maior" aria-label="Letra maior">A+</button>
+  </div>
+  <div class="group" id="kinds">
+    <button data-do="block" title="Passar esta linha a nome de bloco, ex.: [Refrão]">[Bloco]</button>
+    <button data-do="chords" title="Passar esta linha a linha de acordes">Acordes</button>
+    <button data-do="lyrics" title="Passar esta linha a linha de letra">Letra</button>
+  </div>
+  <div class="group">
+    <button data-do="left" title="Mover o acorde para a esquerda (Alt+←)" aria-label="Mover o acorde para a esquerda">◀</button>
+    <span class="label">Mover acorde</span>
+    <button data-do="right" title="Mover o acorde para a direita (Alt+→)" aria-label="Mover o acorde para a direita">▶</button>
+  </div>
+  <div class="group">
+    <button data-do="column" title="Esta linha passa para a coluna seguinte (ou volta atrás, se já mudava aqui)">Coluna nova aqui</button>
+  </div>
+  <div class="group">
+    <button data-do="out" title="Ver mais pequeno" aria-label="Ver mais pequeno">−</button>
+    <button data-do="fit" id="zoom" title="Ajustar à largura">100%</button>
+    <button data-do="in" title="Ver maior" aria-label="Ver maior">+</button>
+  </div>
+</div>
+<div id="desk"><div id="holder"><div id="paper"></div></div></div>
+<div id="foot">
+  <span id="status" role="status"></span>
+  <button id="save">Preparar Word e PDF</button>
+</div>
+<script src="editor.js"></script>
+</body>
+</html>

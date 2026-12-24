@@ -18,6 +18,7 @@ from domain.sheet import (SINGERS, SongMeta, version_title, artist_line, bars_wi
 from infrastructure.bpm_lookup import find_bpm, search_link
 from infrastructure.docx_fonts import use_calibri
 from infrastructure.word_to_pdf import docx_to_pdf
+from presentation.edit_tab import edit_tab
 from presentation.style import CSS, HERO
 
 LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
@@ -118,11 +119,14 @@ def run_app():
     st.set_page_config(page_title="Cifra Pronta · Ativa", page_icon="🎸", layout="centered")
     st.html(CSS)
     st.html(HERO)
-    event_tab, create_tab, standardize_tab, transpose_tab = st.tabs(["Setlist do evento", "Criar cifra", "Padronizar Word", "Transpor"])
+    event_tab, create_tab, editor_tab, standardize_tab, transpose_tab = st.tabs(
+        ["Setlist do evento", "Criar cifra", "Editar cifra", "Padronizar Word", "Transpor"])
     with transpose_tab:
         _transpose_tab()
     with create_tab:
         _create_tab()
+    with editor_tab:
+        edit_tab(_download)
     with standardize_tab:
         _standardize_tab()
     with event_tab:
