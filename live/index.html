@@ -46,7 +46,7 @@ summary{color:var(--mute);font-weight:600;padding:12px 4px;cursor:pointer}
 #lock{height:100%;display:grid;align-content:center;justify-content:center;grid-template-columns:minmax(0,380px);gap:14px;padding:24px}
 #lock h1{font-size:36px;line-height:1.05}#lock h1 b{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 #lock p{color:var(--mute)}#lock input{min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:0 16px;width:100%}
-#lock form{display:grid;gap:10px}#err{color:#ffb4a8!important}
+#lock form{display:grid;grid-template-columns:1fr auto;gap:10px}#eye{padding:0 14px;color:var(--mute);font-weight:600}#enter{grid-column:1/-1}#err{color:#ffb4a8!important}
 .medley{font-size:.95em;color:#fff;padding-top:14px}
 /* tocar */
 #play{height:100%;display:flex;flex-direction:column}
@@ -93,8 +93,9 @@ nav button{min-width:54px;min-height:54px;font-weight:700;font-size:17px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <main id="lock" hidden><h1>Cifra Pronta <b>Live</b></h1><p id="msg">Escreve a palavra do grupo. É a mesma do Arranjo, e só a escreves uma vez neste aparelho.</p>
-<form id="lf"><label for="word" hidden>Palavra do grupo</label><input id="word" type="password" placeholder="Palavra do grupo" autocomplete="current-password" autocapitalize="off"><button class="go" id="enter">Entrar</button></form><p id="err" role="alert"></p></main>
+<form id="lf"><label for="word" hidden>Palavra do grupo</label><input id="word" type="password" placeholder="Palavra do grupo" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="eye">Mostrar</button><button class="go" id="enter">Entrar</button></form><p id="err" role="alert"></p></main>
 <main id="home" hidden><h1>Cifra Pronta <b>Live</b></h1>
+<section class="card" id="changed" hidden><strong>A palavra do grupo mudou</strong><p class="foot" style="margin:4px 0 12px">As cifras e setlists que vês podem estar desatualizadas.</p><button class="go" id="renew">Escrever a nova</button></section>
 <div class="tabs"><button id="t1" aria-pressed="true">Setlists</button><button id="t2" aria-pressed="false">Biblioteca</button></div>
 <div class="two"><div id="v1"></div><div id="v2" hidden><input id="q" type="search" placeholder="Procurar música ou ministro" aria-label="Procurar música ou ministro" autocomplete="off"><div id="lib"></div></div></div>
 <p class="foot" id="state"></p><p class="foot" id="inst">Para o teres como uma app: no menu do navegador, escolhe "Adicionar ao ecrã principal".</p></main>
@@ -294,24 +295,32 @@ function ask(m){$('home').hidden=$('play').hidden=true;$('lock').hidden=false;$(
 async function refresh(){ // a meio de uma música não se mexe em nada: entra ao voltar à entrada
   if(Date.now()-last<60000)return;
   try{const b=await download();if(b.byteLength<40||new TextDecoder().decode(b.slice(4,20))===new TextDecoder().decode(raw.slice(4,20)))return;
-    const d=await unlock(b,word);raw=b;(await shelf()).put(FILE,new Response(b));
+    let d;try{d=await unlock(b,word)}catch(e){$('changed').hidden=false;return} // continua a dar para tocar com as antigas
+    raw=b;(await shelf()).put(FILE,new Response(b));
     if($('play').hidden){use(d);home()}else waiting=d}catch(e){}
 }
-async function start(){
-  try{raw=await (await (await shelf()).match(FILE))?.arrayBuffer()}catch(e){}
-  const old=!!raw;
-  if(!raw)try{raw=await download()}catch(e){return ask('Não consegui ir buscar as cifras. Vê se tens internet e tenta outra vez.')}
-  if(!word)return ask();
-  try{use(await unlock(raw,word))}catch(e){return ask('A palavra do grupo não está certa.')}
-  try{(await shelf()).put(FILE,new Response(raw))}catch(e){}
-  put('palavra',word);$('lock').hidden=true;route();
-  if(old)refresh();
+const keep=async b=>{try{await (await shelf()).put(FILE,new Response(b))}catch(e){}}; // há navegadores que não deixam guardar: abre na mesma
+const BAD='A palavra do grupo não está certa.',NET='Não consegui ir buscar as cifras. Vê se tens internet e tenta outra vez.';
+async function enter(b,w){ // só diz que a palavra está errada quando é mesmo isso
+  let d;try{d=await unlock(b,w)}catch(e){return ask(e.name==='OperationError'?BAD:'Este navegador não conseguiu abrir as cifras ('+(e.message||e.name)+').')}
+  raw=b;word=w;put('palavra',w);keep(b);use(d);
+  $('lock').hidden=$('changed').hidden=true;
+  try{route()}catch(e){ask('A palavra está certa, mas a página deu um erro ('+e.message+'). Avisa o Gui.');return}
+  return true;
 }
-$('lf').onsubmit=async e=>{e.preventDefault();const w=$('word').value.trim();if(!w)return;$('enter').textContent='A abrir…';$('err').textContent='';
-  try{raw=await download()}catch(e){} // a palavra pode ter mudado: tenta com os dados mais novos
-  if(raw)try{await unlock(raw,w);word=w;put('palavra',w);(await shelf()).put(FILE,new Response(raw));await start()}catch(e){ask('A palavra do grupo não está certa.')}
-  else ask('Não consegui ir buscar as cifras. Vê se tens internet e tenta outra vez.');
+async function start(){
+  let b;try{b=await (await (await shelf()).match(FILE))?.arrayBuffer()}catch(e){}
+  if(!word)return ask();
+  if(b){if(await enter(b,word))refresh();return}
+  try{b=await download()}catch(e){return ask(NET)}
+  enter(b,word);
+}
+$('lf').onsubmit=async e=>{e.preventDefault();const w=$('word').value.normalize('NFC').trim();if(!w)return;$('enter').textContent='A abrir…';$('err').textContent='';
+  let b=raw;try{b=await download()}catch(e){} // a palavra pode ter mudado: tenta com os dados mais novos
+  if(b)await enter(b,w);else ask(NET);
   $('enter').textContent='Entrar'};
+$('renew').onclick=()=>ask();
+$('eye').onclick=()=>{const t=$('word').type==='password';$('word').type=t?'text':'password';$('eye').textContent=t?'Esconder':'Mostrar'};
 document.addEventListener('visibilitychange',()=>{awake();if(!document.hidden&&S.length)refresh()});
 setInterval(()=>{if(!document.hidden&&S.length)refresh()},300000);
 start();
