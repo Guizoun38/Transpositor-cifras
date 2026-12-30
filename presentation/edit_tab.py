@@ -7,6 +7,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from infrastructure.docx_editor import DocxEditError, open_for_editing, save_edited
+from infrastructure.eighth_count import refresh_counts
 from infrastructure.docx_fonts import use_calibri
 
 EDITOR_HEIGHT = 900
@@ -47,6 +48,8 @@ def edit_tab(download):
             "- **Escrever:** clique e escreva, como no Word. Enter faz uma linha nova.\n"
             "- **Bloco novo:** escreva o nome numa linha e carregue em **[Bloco]**. Nas linhas a seguir use **Acordes** ou **Letra**.\n"
             "- **Mover um acorde:** clique no acorde e use **◀ ▶** (ou Alt + seta). Os outros não saem do sítio.\n"
+            "- **Contagem em colcheias:** escreva o compasso com 8 posições, ex.: | C // F // G / |. Os números por cima "
+            "são postos e alinhados sozinhos quando prepara o Word.\n"
             "- **Coluna nova aqui:** a linha onde está o cursor passa para a coluna seguinte. Carregue outra vez para desfazer.\n"
             "- **Copiar um bloco:** selecione-o, Ctrl+C e Ctrl+V. Fica com a mesma formatação.\n"
             "- Em baixo, a página diz se a cifra ainda **cabe numa página**.")
@@ -58,7 +61,7 @@ def edit_tab(download):
     saved = st.session_state.get("edit_saved")
     if not saved or saved[0] != (document_id, value["n"]):
         try:
-            saved = ((document_id, value["n"]), save_edited(data, value["parts"]))
+            saved = ((document_id, value["n"]), refresh_counts(save_edited(data, value["parts"])))
         except DocxEditError as exc:
             ready.error(str(exc))
             return

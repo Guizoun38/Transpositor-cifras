@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 
 from application.conversion import convert_musical_text
 from application.models import ConversionRequest
+from domain.bars import is_eighth_count
 from domain.errors import InvalidConversionRequestError
 from domain.models import ConversionMode
 from domain.music import is_chord_line, transpose_chord
@@ -77,7 +78,7 @@ def create_sheets(meta: SongMeta, text: str, chords_key: str, singers: list[tupl
         song_blocks = transpose_blocks(blocks, chords_key, key)
         song = Song(replace(meta, singer=singer, singer_key=key), song_blocks)
         data, report = build_sheet_docx(song)
-        files.append(SheetFile(singer, key, _filename(meta, singer, key), data, report, tuple(doubts(song_blocks))))
+        files.append(SheetFile(singer, key, _filename(meta, singer, key), data, report, tuple(doubts(song_blocks, meta.time_signature.strip() or "4/4"))))
     return files
 
 
@@ -156,7 +157,9 @@ def read_docx_songs(file_data: bytes) -> list[tuple[SongMeta, str, str]]:
     for position, element in enumerate(elements):
         paragraph = Paragraph(element, document)
         following = Paragraph(elements[position + 1], document) if position + 1 < len(elements) else None
-        if _is_medley_title(paragraph):
+        if is_eighth_count(paragraph.text):
+            pass  # a contagem é refeita pela app
+        elif _is_medley_title(paragraph):
             groups[-1].append(f"# {paragraph.text.strip()}")
         elif (tabbed := _tabbed_chords(paragraph, following)) is not None:
             groups[-1].append(tabbed)
