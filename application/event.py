@@ -137,3 +137,12 @@ def retune(file_data: bytes, singer: str, key: str) -> bytes:
     buffer = io.BytesIO()
     document.save(buffer)
     return buffer.getvalue()
+
+
+def transpose_sheet(file_data: bytes, song: str, singer: str, key: str, formats) -> list[tuple[str, bytes]]:
+    """Uma cifra do grupo noutro tom, com o nome do padrão. formats: True = números do Nashville."""
+    if not sheet_key(file_data):
+        raise InvalidConversionRequestError("Não encontrei o tom no cabeçalho desta cifra.")
+    data = retune(file_data, singer, key)
+    filename = f"{song} - {singer} - Tom {key}.docx"
+    return [(numbers_filename(filename), to_numbers(data)) if numbers else (filename, data) for numbers in formats]
