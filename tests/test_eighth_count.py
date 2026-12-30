@@ -15,7 +15,7 @@ from domain.models import ConversionMode
 from domain.sheet import SongMeta, parse_sheet_text
 from infrastructure.chord_align import text_width
 from infrastructure.docx_editor import open_for_editing, save_edited
-from infrastructure.eighth_count import LEGEND, PURPLE, refresh_counts
+from infrastructure.eighth_count import LEGEND, LEGEND_END, PURPLE, refresh_counts
 
 BAR = "| C // F // G / |"
 COUNT = "\t1\t&\t2\t&\t3\t&\t4\t&"
@@ -71,7 +71,7 @@ def test_word_gets_a_small_purple_count_only_over_the_eighth_bars():
     run = Document(io.BytesIO(data)).paragraphs[1].runs[0]
     assert run.font.size.pt == 5 and run.font.color.rgb == PURPLE
     assert _assert_aligned(data) == 1
-    assert _footer(data)[-2:] == ["*" + text for text in LEGEND]
+    assert _footer(data)[-2:] == ["*" + LEGEND["4/4"], "*" + LEGEND_END]
 
 
 def test_sheets_without_eighths_stay_the_same():
@@ -79,6 +79,28 @@ def test_sheets_without_eighths_stay_the_same():
     assert _body(data) == ["[Solo]", "| C / / / | F / G / |"]
     assert len(_footer(data)) == 3
     assert refresh_counts(data) is data
+
+
+@pytest.mark.parametrize("time", ["3/4", "6/8"])
+def test_three_beat_bars_count_to_three_when_they_have_six_positions(time):
+    meta = SongMeta("T", "B", "C", "", time, "https://example.com")
+    data = _make("[Solo]\n| Am // | C // F // |", meta=meta).data
+    count = "\t1\t&\t2\t&\t3\t&"
+    assert _body(data) == ["[Solo]", count, "| Am // | C // F // |"]
+    assert _footer(data)[-2:] == [f"*1 & 2 & 3 & – Compasso {time} contado em colcheias: 6 posições, cada / = 1 colcheia",
+                                  "*" + LEGEND_END]
+    higher = retune(data, "Guilherme", "C#")
+    assert _body(higher) == ["[Solo]", count, "| A#m // | C# // F# // |"] and len(_footer(higher)) == 5
+    normal = _make("[Solo]\n| Am // | C // |", meta=meta).data
+    assert _body(normal) == ["[Solo]", "| Am // | C // |"] and len(_footer(normal)) == 3
+    assert "4 posições; em " + time in _make("[Solo]\n| Am /// |", meta=meta).doubts[0]
+
+
+def test_event_explains_each_kind_of_count_once():
+    six = SongMeta("T", "B", "C", "", "6/8", "https://example.com")
+    files = [_make("[Solo]\n| C // F // |", meta=six).data, _make(f"[Solo]\n{BAR}").data, _make(f"[Final]\n{BAR}").data]
+    _, data = build_event(files, dt.date(2027, 1, 3), "Ensaio", False)
+    assert _footer(data)[3:] == ["*" + LEGEND["4/4"], "*" + LEGEND["6/8"], "*" + LEGEND_END]
 
 
 def test_other_time_signatures_are_not_counted():
@@ -122,7 +144,7 @@ def test_reading_a_sheet_back_ignores_the_count():
 def test_event_keeps_the_legend_when_only_the_second_sheet_needs_it():
     files = [_make("[Solo]\n| C /// |").data, _make(f"[Solo]\n{BAR}").data]
     _, data = build_event(files, dt.date(2027, 1, 3), "Ensaio", False)
-    assert _footer(data)[-2:] == ["*" + text for text in LEGEND]
+    assert _footer(data)[-2:] == ["*" + LEGEND["4/4"], "*" + LEGEND_END]
     assert _body(data).count(COUNT) == 1
 
 
@@ -146,7 +168,7 @@ def test_wrong_number_of_positions_is_a_doubt():
 
 def test_counting_beats_is_not_nashville():
     request = ConversionRequest(ConversionMode.NASHVILLE_TO_CHORDS, None, "D")
-    for text in ("1 2 3 4", "1 2 3 4 5 6 7 8", "  1 & 2 & 3 & 4 &"):
+    for text in ("1 2 3", "1 2 3 4 5 6", "1 2 3 4", "1 2 3 4 5 6 7 8", "  1 & 2 & 3 & 4 &"):
         assert convert_musical_text(text, request) == text
     assert convert_musical_text("| 1 // 4 // 5 / |", request) == "| D // G // A / |"
     assert convert_musical_text("1 4 5 1", request) == "D G A D"

@@ -39,7 +39,8 @@ SHEET_HELP = (
     "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
     "Escreva ? a seguir a um acorde de que não tem a certeza (ex.: Am7?): a app avisa no ecrã. "
     "Em qualquer bloco sem letra (Intro, Interlúdio, Vamp...), acordes soltos (A B C#m) passam a compassos: | A /// | B /// | C#m /// |. Notas de passagem (A E/G# F#m, D D4 D) ficam no compasso do acorde anterior: | A / E/G# / |. "
-    "Acordes no contratempo (4/4): escreva o compasso com 8 posições, cada acorde e cada / vale 1 colcheia, ex.: | C // F // G / |. A app põe sozinha a contagem 1 & 2 & 3 & 4 & por cima e a explicação no rodapé. "
+    "Acordes no contratempo: escreva o compasso com 8 posições em 4/4 (| C // F // G / |) ou com 6 em 3/4 e 6/8 (| C // F // |); cada acorde e cada / vale 1 colcheia. A app põe sozinha a contagem por cima e a explicação no rodapé. "
+    "Indicações para os músicos: entre chavetas, a seguir ao acorde ou ao nome do bloco, ex.: Eb {break} ou [Ponte] 2x {só voz}. No Word saem a roxo, sem chavetas. "
     "Medley: antes de cada música escreva uma linha com # e o nome, ex.: # Santidade. No Word, o nome "
     "fica a negrito e realçado a amarelo, e o título do ficheiro junta as músicas: Santidade + Primeira essência."
 )

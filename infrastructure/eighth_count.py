@@ -1,4 +1,5 @@
-"""Contagem em colcheias no Word: 1 & 2 & 3 & 4 & a roxo e em letra mínima, por cima dos compassos de 8 posições.
+"""Contagem em colcheias no Word, a roxo e em letra mínima, por cima dos compassos: 1 & 2 & 3 & 4 & nos de
+8 posições (4/4) e 1 & 2 & 3 & nos de 6 posições (3/4 e 6/8).
 
 Regras do Gui: cada número fica por cima do seu acorde ou da sua /, sem afastar as barras, e a explicação vai no
 rodapé. A contagem é sempre refeita a partir dos acordes: por isso continua alinhada depois de transpor (C -> C#),
@@ -14,16 +15,16 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 from docx.text.paragraph import Paragraph
 
-from domain.bars import eighth_marks, is_eighth_count, split_bars
-from infrastructure.chord_align import available, text_width
+from domain.bars import COUNTS, eighth_marks, is_eighth_count, split_bars
+from infrastructure.chord_align import available, note_width, text_width
+from infrastructure.docx_notes import run_groups
 
 PURPLE = RGBColor(0x77, 0x20, 0x6D)
 COUNT_SIZE = 5
 COUNT_LINE = 5.5
-LEGEND = (
-    "1 & 2 & 3 & 4 & – Compasso 4/4 contado em colcheias: 8 posições, cada / = 1 colcheia",
-    "Só os compassos com a contagem por cima se leem em colcheias; nos outros, cada / = 1 tempo",
-)
+LEGEND = {time: f"{' '.join(count)} – Compasso {time} contado em colcheias: {len(count)} posições, cada / = 1 colcheia"
+          for time, count in COUNTS.items()}
+LEGEND_END = "Só os compassos com a contagem por cima se leem em colcheias; nos outros, cada / = 1 tempo"
 TIME_RE = re.compile(r"\b(\d{1,2}/\d{1,2})\b")
 
 
@@ -54,8 +55,19 @@ def _time_signature(section) -> str:
     return "4/4"
 
 
-def _put_count(paragraph, size: float):
-    text = paragraph.text
+def _music(paragraph, size: float) -> tuple[str, list[tuple[int, float]]]:
+    """A linha sem as indicações a roxo, e a largura que cada indicação ocupa: (posição no texto, largura)."""
+    text, widths = "", []
+    for note, runs in run_groups(paragraph):
+        if note:
+            widths.append((len(text), sum(note_width(run.text, run.font.size.pt if run.font.size else size) for run in runs)))
+        else:
+            text += "".join(run.text for run in runs)
+    return text, widths
+
+
+def _put_count(paragraph, size: float, time_signature: str):
+    text, notes = _music(paragraph, size)
     indent = paragraph.paragraph_format.left_indent
     left = indent.pt if indent else 0
     count = paragraph.insert_paragraph_before(style=paragraph.style)
@@ -66,8 +78,9 @@ def _put_count(paragraph, size: float):
     look.line_spacing_rule, look.line_spacing = WD_LINE_SPACING.EXACTLY, Pt(COUNT_LINE)
     look.keep_with_next = True
     line = ""
-    for start, end, mark in eighth_marks(text):
+    for start, end, mark in eighth_marks(text, time_signature):
         centre = (text_width(text[:start], size) + text_width(text[:end], size)) / 2
+        centre += sum(width for position, width in notes if position <= start)
         look.tab_stops.add_tab_stop(Pt(left + centre), WD_TAB_ALIGNMENT.CENTER)
         line += "\t" + mark
     run = count.add_run(line)
@@ -77,6 +90,8 @@ def _put_count(paragraph, size: float):
 
 def _split(paragraph, size: float, width: float) -> list:
     """Se os compassos não cabem na coluna, passam para a linha de baixo (senão a contagem ficava torta)."""
+    if any(note for note, _ in run_groups(paragraph)):  # não se parte: a indicação perdia o sítio
+        return [paragraph]
     lines = split_bars(paragraph.text, fits_column(size, width))
     if len(lines) == 1:
         return [paragraph]
@@ -109,21 +124,23 @@ def _is_plain(paragraph) -> bool:
         and paragraph._p.find(qn("w:hyperlink")) is None
 
 
-def _refresh_legend(document, wanted: bool):
+def _refresh_legend(document, times: set[str]):
+    """No rodapé, uma linha por cada tipo de contagem que a cifra usa. Sem contagem, nenhuma."""
+    wanted = [text for time, text in LEGEND.items() if time in times] + ([LEGEND_END] if times else [])
     for index, section in enumerate(document.sections):
         footer = section.footer
         if index and footer.is_linked_to_previous:
             continue
         paragraphs = footer.paragraphs
-        present = [p for p in paragraphs if p.text.lstrip("*").strip() in LEGEND]
-        if wanted and len(present) == len(LEGEND):
+        present = [p for p in paragraphs if p.text.lstrip("*").strip() in (*LEGEND.values(), LEGEND_END)]
+        if [p.text.lstrip("*").strip() for p in present] == wanted:
             continue
         for paragraph in present:
             paragraph._p.getparent().remove(paragraph._p)
         if not wanted:
             continue
         style = next((p.style for p in reversed(paragraphs) if p.text.strip()), None)
-        for text in LEGEND:
+        for text in wanted:
             paragraph = footer.add_paragraph(style=style)
             paragraph.paragraph_format.space_before = paragraph.paragraph_format.space_after = Pt(0)
             paragraph.add_run("*")
@@ -134,7 +151,7 @@ def refresh_document(document) -> bool:
     """Refaz a contagem no Word aberto. Diz se mudou alguma coisa."""
     if not available():
         return False
-    changed = counted = False
+    changed, times = False, set()
     sections = list(document.sections)
     current = 0
     for element in [e for e in document.element.body.iterchildren() if e.tag == qn("w:p")]:
@@ -153,15 +170,18 @@ def refresh_document(document) -> bool:
             element.getparent().remove(element)
             changed = True
             continue
-        if not _is_plain(paragraph) or not eighth_marks(paragraph.text) or _time_signature(section) != "4/4":
+        if not _is_plain(paragraph):
             continue
-        size = _size(paragraph)
+        size, time_signature = _size(paragraph), _time_signature(section)
+        if not eighth_marks(_music(paragraph, size)[0], time_signature):
+            continue
         for line in _split(paragraph, size, _column_width(section)):
-            if eighth_marks(line.text):
-                _put_count(line, size)
-        changed = counted = True
-    if counted or changed:
-        _refresh_legend(document, counted)
+            if eighth_marks(_music(line, size)[0], time_signature):
+                _put_count(line, size, time_signature)
+        changed = True
+        times.add(time_signature)
+    if changed:
+        _refresh_legend(document, times)
     return changed
 
 

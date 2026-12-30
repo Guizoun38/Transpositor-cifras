@@ -48,7 +48,7 @@ def edit_tab(download):
             "- **Escrever:** clique e escreva, como no Word. Enter faz uma linha nova.\n"
             "- **Bloco novo:** escreva o nome numa linha e carregue em **[Bloco]**. Nas linhas a seguir use **Acordes** ou **Letra**.\n"
             "- **Mover um acorde:** clique no acorde e use **◀ ▶** (ou Alt + seta). Os outros não saem do sítio.\n"
-            "- **Contagem em colcheias:** escreva o compasso com 8 posições, ex.: | C // F // G / |. Os números por cima "
+            "- **Contagem em colcheias:** escreva o compasso com 8 posições em 4/4, ex.: | C // F // G / |, ou com 6 em 3/4 e 6/8. Os números por cima "
             "são postos e alinhados sozinhos quando prepara o Word.\n"
             "- **Coluna nova aqui:** a linha onde está o cursor passa para a coluna seguinte. Carregue outra vez para desfazer.\n"
             "- **Copiar um bloco:** selecione-o, Ctrl+C e Ctrl+V. Fica com a mesma formatação.\n"

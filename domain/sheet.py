@@ -4,6 +4,7 @@ import unicodedata
 from dataclasses import replace
 from dataclasses import dataclass, field
 
+from domain.annotations import Notes, put_notes, take_notes
 from domain.bars import EIGHTHS_NOTE_RE, is_eighth_count, odd_bars
 from domain.music import NOTE_TO_SEMITONE, is_chord_line, parse_chord, uses_flats
 
@@ -41,9 +42,10 @@ ANNOTATION_RE = re.compile(r"\([^)]*\)")
 
 @dataclass
 class Line:
-    kind: str  # "chords", "lyrics" ou "note"
+    kind: str  # "chords", "lyrics", "note" (não vai para o Word) ou "mark" (indicação sozinha numa linha)
     text: str
     unsure: list[str] = field(default_factory=list)
+    notes: Notes = ()  # indicações a roxo dentro da linha: (a seguir a que acorde, texto)
 
 
 @dataclass
@@ -54,6 +56,7 @@ class Block:
     lines: list[Line] = field(default_factory=list)
     unsure_name: bool = False
     song: str = ""  # num medley: a música a que o bloco pertence
+    mark: str = ""  # indicação a roxo à frente do nome
 
     @property
     def title(self) -> str:
@@ -61,7 +64,12 @@ class Block:
 
     def signature(self):
         return tuple((line.kind, re.sub(r"\s+", " ", re.sub(r"\([^)]*\)", "", line.text)).strip())
-                     for line in self.lines if line.kind != "note")
+                     for line in self.lines if line.kind not in ("note", "mark"))
+
+    def inner_notes(self):
+        """As indicações dentro do bloco (não a do título)."""
+        return tuple((index, line.kind == "mark" and line.text, line.notes)
+                     for index, line in enumerate(self.lines) if line.notes or line.kind == "mark")
 
 
 @dataclass
@@ -171,6 +179,7 @@ def normalize_chord_line(text: str, key: str | None = None) -> Line:
 
 
 def _is_chord_text(text: str) -> bool:
+    text = take_notes(text)[0]
     stripped = without_annotations(text).strip().rstrip("?")
     cleaned = re.sub(r"\?(?=\s|\||$)", "", without_annotations(text))
     return bool(stripped) and (is_chord_line(cleaned) or bool(re.fullmatch(r"\|.*\|", stripped)))
@@ -253,8 +262,10 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
             if re.match(r"\[\s*tab\b", stripped, re.IGNORECASE):
                 skipping_tab = True
                 continue
-            new_blocks, rest = parse_section_line(stripped)
+            title, marks = take_notes(stripped)
+            new_blocks, rest = parse_section_line(title)
             if new_blocks:
+                new_blocks[-1].mark = "; ".join(note for _, note in marks)
                 skipping_tab = False
                 blocks.extend(new_blocks)
                 if rest:
@@ -405,6 +416,11 @@ def _without_head(raw_lines: list[str]) -> list[str]:
 
 
 def _classify(line: str, key: str | None) -> Line:
+    line, notes = take_notes(line)
+    if notes:
+        if not line.strip():
+            return Line("mark", "; ".join(note for _, note in notes))
+        return replace(_classify(line.rstrip(), key), notes=notes)
     if _is_chord_text(line):
         return normalize_chord_line(line, key)
     if re.fullmatch(r"\(.*\)", line.strip()):
@@ -616,6 +632,7 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
     - Se só existe uma versão, fica sem número: Refrão, Refrão, Refrão.
     """
     variants: dict[str, list] = {}
+    shown: dict[tuple, set] = {}  # as indicações com que cada bloco já apareceu por inteiro
     by_original_name: dict[str, int] = {}
     chosen = []
     for block in fix_common_mistakes(blocks):
@@ -641,8 +658,12 @@ def organize_blocks(blocks: list[Block]) -> list[Block]:
             result.append(block)
             continue
         name = f"{base[1]} {index + 1}" if len(variants[base]) > 1 else base[1]
-        lines = block.lines if first else []
-        result.append(Block(name, block.repeat, block.note, lines, block.unsure_name, block.song))
+        # Regra do Gui: um bloco repetido com indicações diferentes lá dentro escreve-se inteiro.
+        seen, notes = shown.setdefault((base, index), set()), block.inner_notes()
+        lines = block.lines if first or (notes and notes not in seen) else []
+        if lines:
+            seen.add(notes)
+        result.append(Block(name, block.repeat, block.note, lines, block.unsure_name, block.song, block.mark))
     return result
 
 
@@ -750,10 +771,10 @@ def bars_with_notes(blocks: list[Block], time_signature: str = "4/4") -> tuple[l
                 tokens = _bar_tokens(line) if line.kind == "chords" else []
                 if tokens and "|" not in line.text:
                     passing: list[str] = []
-                    line = Line("chords", bars_line(tokens, time_signature, passing), line.unsure)
+                    line = Line("chords", bars_line(tokens, time_signature, passing), line.unsure, line.notes)
                     notes.extend(f"{chord} em {block.title}" for chord in passing)
                 elif tokens and "|" in line.text:
-                    line = Line("chords", _normalise_bars(without_annotations(line.text), time_signature), line.unsure)
+                    line = Line("chords", _normalise_bars(without_annotations(line.text), time_signature), line.unsure, line.notes)
                 lines.append(line)
             block = replace(block, lines=lines)
         result.append(block)
@@ -786,8 +807,8 @@ def doubts(blocks: list[Block], time_signature: str = "") -> list[str]:
             found.append(f"o nome do bloco {block.title}")
         for line in block.lines:
             found.extend(f"o acorde {chord} em {block.title}" for chord in line.unsure)
-            if time_signature == "4/4" and line.kind == "chords":
-                found.extend(f"os tempos do compasso {bar} em {block.title}" for bar in odd_bars(line.text))
+            if time_signature and line.kind == "chords":
+                found.extend(f"os tempos do compasso {bar} em {block.title}" for bar in odd_bars(line.text, time_signature))
     return found
 
 
@@ -799,13 +820,13 @@ def song_to_text(blocks: list[Block]) -> str:
         if block.song and block.song != song:
             out.append(f"# {block.song}")
             song = block.song
-        title = block.title + (f" {block.note}" if block.note else "")
+        title = block.title + (f" {block.note}" if block.note else "") + (f" {{{block.mark}}}" if block.mark else "")
         out.append(title)
         for line in block.lines:
             text = line.text
             for chord in line.unsure:
                 text = re.sub(rf"(?<!\S){re.escape(chord)}( ?)(?=\s|\||$)", chord + UNSURE_MARK, text, count=1)
-            out.append(text)
+            out.append(f"{{{text}}}" if line.kind == "mark" else put_notes(text, line.notes))
         out.append("")
     return "\n".join(out).strip() + "\n"
 

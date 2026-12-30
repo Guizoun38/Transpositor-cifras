@@ -18,7 +18,17 @@ def validate_request(request: ConversionRequest):
         raise InvalidConversionRequestError("Indique o tom de destino.")
 
 
-def convert_musical_text(text: str, request: ConversionRequest) -> str:
+NOTE = "\ue000"  # o lugar de uma indicação (break, ataque...) no meio do texto
+
+
+def convert_around_notes(text: str, request: ConversionRequest) -> str:
+    """Converte uma linha com indicações (NOTE): "Eb NOTE" é uma linha de acordes, e a indicação não se mexe."""
+    whole = text.replace(NOTE, " ")
+    return NOTE.join(convert_musical_text(piece, request, whole) for piece in text.split(NOTE))
+
+
+def convert_musical_text(text: str, request: ConversionRequest, whole: str | None = None) -> str:
+    """whole: a linha inteira, quando text é só um pedaço dela; é ela que diz se são acordes."""
     validate_request(request)
     if request.mode is not ConversionMode.CHORDS_TO_NASHVILLE and re.search(r"\bTom(?:\s*:\s*|\s+)[A-G]", text, re.I):
         if is_original_key_metadata(text):
@@ -26,11 +36,12 @@ def convert_musical_text(text: str, request: ConversionRequest) -> str:
         return replace_key(text, request.target_key)
     label, text = split_section_label(text)
     if label:
-        return label + convert_musical_text(text, request)
+        return label + convert_musical_text(text, request, whole)
+    line = text if whole is None else split_section_label(whole)[1]
     chord_mode = request.mode in (ConversionMode.CHORDS_TO_CHORDS, ConversionMode.CHORDS_TO_NASHVILLE)
-    if chord_mode and not is_chord_line(text):
+    if chord_mode and not is_chord_line(line):
         return text
-    if not chord_mode and not is_nashville_line(text):
+    if not chord_mode and not is_nashville_line(line):
         return text
     converter = {
         ConversionMode.CHORDS_TO_CHORDS: lambda token: transpose_chord(token, request.source_key, request.target_key),
