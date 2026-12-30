@@ -215,6 +215,7 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
 
     Funciona com o texto das cifras do grupo e com o texto copiado do Cifra Club.
     Se o texto não tiver nomes de blocos, a app separa pelas linhas em branco e adivinha os nomes.
+    Se só tiver alguns (ex.: só "[Intro]"), esses ficam e o resto separa-se da mesma maneira.
     Os tabs de alinhamento dos acordes mantêm-se.
     Num medley, cada música começa com uma linha "# Nome da música" (como o título realçado das
     cifras do Gui); os blocos ficam a saber a que música pertencem.
@@ -239,9 +240,13 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
     if not any(line.strip().startswith("[") and LABEL_RE.search(line) for line in raw_lines):
         return guess_sections(_split_on_blank_lines(raw_lines, key))
     blocks: list[Block] = []
+    unnamed_start = False
+    breaks: dict[int, list[int]] = {}  # por bloco: as linhas que vêm logo a seguir a uma linha em branco
     skipping_tab = False
     for line in raw_lines:
         stripped = line.strip()
+        if not stripped and blocks and blocks[-1].lines:
+            breaks.setdefault(len(blocks) - 1, []).append(len(blocks[-1].lines))
         if not stripped or _is_noise(line):
             continue
         if stripped.startswith("["):
@@ -258,11 +263,63 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
         if skipping_tab:
             continue
         if not blocks:
+            unnamed_start = True
             blocks.append(Block("Intro" if _is_chord_text(line) else "Verso", unsure_name=True))
         blocks[-1].lines.append(_classify(line, key))
-    return blocks
+    return _split_partly_named(blocks, breaks, unnamed_start)
 
 
+MIN_UNNAMED_LYRICS = 4
+
+
+def _split_partly_named(blocks: list[Block], breaks: dict[int, list[int]], unnamed_start: bool) -> list[Block]:
+    """Cifras em que só alguns blocos têm nome (ex.: "[Intro]" e depois a música toda sem nomes).
+
+    Sinais de que faltam nomes: letra separada por uma linha em branco dentro de um bloco instrumental,
+    ou letra antes do primeiro nome. Sem esses sinais nada muda, porque uma cifra com os nomes todos pode
+    ter linhas em branco dentro de um bloco. Se a cifra já tem versos com nome, é preciso haver pelo menos
+    MIN_UNNAMED_LYRICS linhas de letra sem nome, e os blocos de letra com nome não se partem.
+    """
+    def stanzas(index: int) -> list[list[Line]]:
+        lines = blocks[index].lines
+        cuts = [0, *sorted(set(breaks.get(index, []))), len(lines)]
+        return [lines[a:b] for a, b in zip(cuts, cuts[1:]) if a < b]
+
+    def sung(lines: list[Line]) -> int:
+        return sum(line.kind == "lyrics" for line in lines)
+
+    has_named_verse = any(base_name(block.name) == "Verso" for block in blocks[1 if unnamed_start else 0:])
+    loose: dict[int, tuple[list[Line], list[list[Line]]]] = {}  # bloco -> (o que fica, estrofes sem nome)
+    for index, block in enumerate(blocks):
+        parts = stanzas(index)
+        if unnamed_start and index == 0:
+            keep, rest = [], parts
+        elif base_name(block.name) in KNOWN_SECTIONS - LYRIC_SECTIONS:
+            first = next((i for i, part in enumerate(parts) if i > 0 and sung(part)), len(parts))
+            keep, rest = [line for part in parts[:first] for line in part], parts[first:]
+        else:
+            continue
+        lyrics = sum(sung(part) for part in rest)
+        if lyrics >= (MIN_UNNAMED_LYRICS if has_named_verse else 1):
+            loose[index] = keep, rest
+    if not loose:
+        return blocks
+    result = []
+    for index, block in enumerate(blocks):
+        if index in loose:
+            keep, rest = loose[index]
+        elif has_named_verse or base_name(block.name) not in LYRIC_SECTIONS:
+            keep, rest = block.lines, []
+        else:
+            parts = stanzas(index)
+            keep, rest = (parts[0] if parts else []), parts[1:]
+        if not (unnamed_start and index == 0):
+            result.append(replace(block, lines=keep))
+        result.extend(Block(UNNAMED, lines=part) for part in rest)
+    return guess_sections(result)
+
+
+UNNAMED = "?"  # bloco ainda sem nome, à espera de guess_sections
 HEAD_MAX_LINES = 4
 
 
@@ -360,7 +417,7 @@ def _split_on_blank_lines(raw_lines, key) -> list[Block]:
     for line in raw_lines + [""]:
         if not line.strip() or _is_noise(line):
             if current:
-                blocks.append(Block("?", lines=current))
+                blocks.append(Block(UNNAMED, lines=current))
                 current = []
             continue
         current.append(_classify(line, key))
@@ -383,23 +440,45 @@ def guess_sections(blocks: list[Block]) -> list[Block]:
     - Letra: a que mais se repete é o Refrão; a que vem sempre antes do Refrão é o Pré-Refrão;
       letra nova que só aparece depois do segundo Refrão é a Ponte; o resto são Versos.
     Todos os nomes adivinhados ficam marcados para confirmar no ecrã.
+    Os blocos que já trazem nome ficam com ele e ajudam a adivinhar os outros.
     """
     if not blocks:
         return blocks
+    named = {_lyrics_key(block): block.name for block in reversed(blocks)
+             if block.name != UNNAMED and _lyrics_key(block)}
+    named_choruses = [lyrics for lyrics, name in named.items() if base_name(name) == "Refrão"]
     counts: dict[str, int] = {}
     for block in blocks:
         lyrics = _lyrics_key(block)
         if lyrics:
             counts[lyrics] = counts.get(lyrics, 0) + 1
-    repeated = [lyrics for lyrics, count in counts.items() if count > 1]
+    repeated = [lyrics for lyrics, count in counts.items() if count > 1 and lyrics not in named]
     chorus = max(repeated, key=lambda lyrics: (counts[lyrics], -list(counts).index(lyrics))) if repeated else None
+    choruses = set(named_choruses) or ({chorus} if chorus else set())
+
+    def is_chorus(block: Block) -> bool:
+        return base_name(block.name) == "Refrão" or _lyrics_key(block) in choruses
+
+    def before_chorus(position: int) -> bool:
+        following = next((b for b in blocks[position + 1:] if _lyrics_key(b) or is_chorus(b)), None)
+        return following is not None and is_chorus(following)
+
     intro_chords = None
     chorus_seen = 0
     for index, block in enumerate(blocks):
         lyrics = _lyrics_key(block)
+        if block.name != UNNAMED:
+            chorus_seen += is_chorus(block)
+            if base_name(block.name) == "Intro" and intro_chords is None:
+                intro_chords = _chords_key(block)
+            continue
         block.unsure_name = True
+        if lyrics in named:
+            block.name = named[lyrics]
+            chorus_seen += is_chorus(block)
+            continue
         if not lyrics:
-            chords = block.signature()
+            chords = _chords_key(block)
             if index == 0:
                 block.name, intro_chords = "Intro", chords
             elif index == len(blocks) - 1:
@@ -409,12 +488,11 @@ def guess_sections(blocks: list[Block]) -> list[Block]:
             else:
                 block.name = "Interlúdio" if _bars(block) <= 2 else "Instrumental"
             continue
-        if lyrics == chorus:
+        if lyrics in choruses:
             block.name = "Refrão"
             chorus_seen += 1
             continue
-        following = next((_lyrics_key(b) for b in blocks[index + 1:] if _lyrics_key(b)), None)
-        if chorus and following == chorus and counts[lyrics] > 1:
+        if counts[lyrics] > 1 and all(before_chorus(i) for i, b in enumerate(blocks) if _lyrics_key(b) == lyrics):
             block.name = "Pré-Refrão"
         elif chorus_seen >= 2 and counts[lyrics] == 1 and lyrics not in _earlier(blocks, index):
             block.name = "Ponte"

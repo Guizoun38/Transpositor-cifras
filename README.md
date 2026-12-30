@@ -21,6 +21,7 @@ Aplicação Streamlit para transpor cifras em Word e PDF e converter entre acord
 - O Word é feito a partir de `assets/modelo_cifra.docx`, tirado das cifras do Gui (estilos Título, Notas, Letra, Indicacoes e Nota Rodape). A4, duas colunas, uma só página. Acordes e letra a 10 pt; só encolhem até 9 pt se for preciso, e a app avisa se mesmo assim não couber.
 - Nomes de blocos do padrão (os da MultiTracks): Intro, Verso, Pré-Refrão, Refrão, Pós-Refrão, Ponte, Interlúdio, Instrumental, Solo, Turnaround, Vamp, Tag, Rap e Final. Um nome fora da lista ou corrigido é avisado no ecrã.
 - Sem nomes de blocos no texto, a app separa pelas linhas em branco e adivinha: só acordes no início = Intro, no fim = Final, a meio = Turnaround/Interlúdio/Instrumental; a letra que mais se repete = Refrão; a que vem antes dele = Pré-Refrão; letra nova depois do 2.º refrão = Ponte; o resto = Verso.
+- Só com alguns nomes no texto (ex.: só `[Intro]`), esses ficam e o resto separa-se da mesma maneira. Uma cifra com os nomes todos pode ter linhas em branco dentro de um bloco.
 - Os tabs usados para alinhar os acordes mantêm-se.
 - Um bloco igual a um anterior (mesma letra e mesmos acordes) fica só com o título (ex.: `[Refrão] 2x`). Se a letra ou os acordes mudam, a app numera: `Verso 1`, `Verso 2`, `Refrão 1`, `Refrão 2`. Se só há uma versão, fica sem número.
 - `Am7?` marca um acorde por confirmar: a app avisa no ecrã, mas o Word sai sem marcas.

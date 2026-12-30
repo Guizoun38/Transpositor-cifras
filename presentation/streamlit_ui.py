@@ -33,6 +33,7 @@ SHEET_HELP = (
     "Pode colar o texto copiado do Cifra Club: as linhas de tablatura e de créditos saem sozinhas. "
     "Se não houver nomes de blocos, a app separa pelas linhas em branco e adivinha os nomes "
     "(Intro, Verso, Pré-Refrão, Refrão, Ponte, Interlúdio...), e avisa para confirmar. "
+    "Se só alguns blocos tiverem nome (ex.: só [Intro]), esses ficam e o resto separa-se da mesma maneira. "
     "Escreva cada bloco com o nome entre parênteses retos, por exemplo [Verso], [Refrão] 2x. "
     "Ponha os acordes na linha de cima da letra. Um bloco igual a um anterior fica só com o título; "
     "se a letra ou os acordes mudarem, a app numera sozinha (Verso 1, Verso 2...). "
