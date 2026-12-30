@@ -2,21 +2,22 @@
 
 Cada acorde e cada / é uma posição. Em 4/4, um compasso com 4 posições conta-se em tempos (| F / G / |) e um
 com 8 conta-se em colcheias, 1 & 2 & 3 & 4 & (| C // F // G / |: C no 1, F no "e" do 2, G no 4).
+Em 3/4 e 6/8 o normal são 3 posições (| A // |) e com 6 conta-se 1 & 2 & 3 & (regra do Gui).
 """
 import re
 
 from domain.music import CHORD_RE, NASHVILLE_RE
 
-BEATS_PER_BAR = 4
-EIGHTHS = "1&2&3&4&"
+# Compasso -> a contagem por cima quando tem o dobro das posições normais.
+COUNTS = {"4/4": "1&2&3&4&", "3/4": "1&2&3&", "6/8": "1&2&3&"}
 _ROOT_RE = re.compile(r"[b#]?[1-7]|[A-G][#b]?")
 # O que o Gui escrevia à frente do bloco para avisar das colcheias; agora vai sempre no rodapé.
 EIGHTHS_NOTE_RE = re.compile(r"[\s(]*(?:4/4\s*,?\s*)?contar em colcheias.*$", re.IGNORECASE)
 
 
 def is_eighth_count(text: str) -> bool:
-    """A linha de contagem por cima dos compassos: "1 & 2 & 3 & 4 &" (uma ou mais vezes)."""
-    return bool(re.fullmatch(rf"(?:{EIGHTHS})+", re.sub(r"\s+", "", text)))
+    """A linha de contagem por cima dos compassos: "1 & 2 & 3 & 4 &" ou "1 & 2 & 3 &" (uma ou mais vezes)."""
+    return bool(re.fullmatch(r"(?:1&2&3&(?:4&)?)+", re.sub(r"\s+", "", text)))
 
 
 def bar_positions(bar: str) -> list[tuple[int, int]] | None:
@@ -42,23 +43,28 @@ def _bars(text: str):
     return [(a + 1, text[a + 1:b]) for a, b in zip(pipes, pipes[1:])]
 
 
-def eighth_marks(text: str) -> list[tuple[int, int, str]]:
+def eighth_marks(text: str, time_signature: str = "4/4") -> list[tuple[int, int, str]]:
     """Os números e & a pôr por cima da linha: (início, fim, marca). Vazio se não houver colcheias."""
+    count = COUNTS.get(time_signature.strip(), "")
     marks = []
     for start, bar in _bars(text):
         positions = bar_positions(bar)
-        if positions and len(positions) == len(EIGHTHS):
-            marks += [(start + a, start + b, mark) for (a, b), mark in zip(positions, EIGHTHS)]
+        if positions and len(positions) == len(count):
+            marks += [(start + a, start + b, mark) for (a, b), mark in zip(positions, count)]
     return marks
 
 
-def odd_bars(text: str) -> list[str]:
-    """Compassos de 4/4 com / em que as posições não batem certo (nem 4 nem 8)."""
+def odd_bars(text: str, time_signature: str = "4/4") -> list[str]:
+    """Compassos com / em que as posições não batem certo (em 4/4, nem 4 nem 8; em 3/4 e 6/8, nem 3 nem 6)."""
+    time_signature = time_signature.strip()
+    full = len(COUNTS.get(time_signature, ""))
+    if not full:
+        return []
     found = []
     for _, bar in _bars(text):
         positions = bar_positions(bar)
-        if positions and "/" in re.sub(r"\S/[A-G1-7#b]", "", bar) and len(positions) not in (BEATS_PER_BAR, len(EIGHTHS)):
-            found.append(f"| {bar.strip()} | ({len(positions)} posições; em 4/4 são 4, ou 8 em colcheias)")
+        if positions and "/" in re.sub(r"\S/[A-G1-7#b]", "", bar) and len(positions) not in (full // 2, full):
+            found.append(f"| {bar.strip()} | ({len(positions)} posições; em {time_signature} são {full // 2}, ou {full} em colcheias)")
     return found
 
 

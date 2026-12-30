@@ -14,7 +14,11 @@ except ModuleNotFoundError:
 
 from application.conversion import convert_musical_text
 from application.ports import DocumentProcessor
+from infrastructure.docx_notes import is_note
 from domain.errors import UnsupportedPdfError
+
+
+NOTE_COLOR = 0x77206D
 
 
 def _color(value):
@@ -78,6 +82,12 @@ def _plan_line_changes(words, spans, converted_tokens):
     return changes
 
 
+def _note_words(words, spans) -> set[int]:
+    purple = [index for index, word in enumerate(words)
+              if _span_for_word(spans, fitz.Rect(word[:4])).get("color") == NOTE_COLOR]
+    return set(purple) if is_note(" ".join(words[index][4] for index in purple)) else set()
+
+
 def _page_lines(page):
     """Return words and their original spans grouped by PDF text line."""
     words_by_line = defaultdict(list)
@@ -105,9 +115,14 @@ class PdfProcessor(DocumentProcessor):
             changes = []
             for words, spans in _page_lines(page):
                 original_tokens = [word[4] for word in words]
-                original_line = " ".join(original_tokens)
+                notes = _note_words(words, spans)  # as indicações a roxo não são acordes e não se mexem
+                music = [token for index, token in enumerate(original_tokens) if index not in notes]
+                original_line = " ".join(music)
                 converted_line = convert_musical_text(original_line, request)
                 converted_tokens = converted_line.split()
+                if len(converted_tokens) == len(music):
+                    rest = iter(converted_tokens)
+                    converted_tokens = [token if index in notes else next(rest) for index, token in enumerate(original_tokens)]
 
                 # Conversions never need to change token count. If extraction
                 # produced an ambiguous line, leave it untouched.

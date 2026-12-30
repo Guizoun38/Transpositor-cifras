@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 
 from application.conversion import convert_musical_text
 from application.models import ConversionRequest
+from domain.annotations import put_notes, take_notes
 from domain.bars import is_eighth_count
 from domain.errors import InvalidConversionRequestError
 from domain.models import ConversionMode
@@ -14,6 +15,7 @@ from docx.oxml.ns import qn
 from domain.sheet import (SINGERS, Block, Line, Song, SongMeta, chords_to_bars, split_artist, doubts, medley_songs,
                           organize_blocks, parse_sheet_text)
 from infrastructure.chord_align import spaces_from_positions
+from infrastructure.docx_notes import annotated_text
 from infrastructure.docx_builder import BuildReport, build_sheet_docx
 
 KEY = r"([A-G](?:#|b)?m?)"
@@ -48,7 +50,7 @@ def transpose_blocks(blocks: list[Block], source_key: str, target_key: str) -> l
                     unsure.append(transpose_chord(chord, source_key, target_key))
                 except ValueError:
                     unsure.append(chord)
-            lines.append(Line("chords", convert_musical_text(line.text, request), unsure))
+            lines.append(Line("chords", convert_musical_text(line.text, request), unsure, line.notes))
         result.append(replace(block, lines=lines))
     return result
 
@@ -117,7 +119,7 @@ def _header_meta(header) -> tuple[SongMeta, str]:
 
 
 def _paragraph_lines(paragraph) -> list[str]:
-    parts = paragraph.text.split("\n")
+    parts = annotated_text(paragraph).split("\n")
     if len(parts) > 1:
         parts = [part for part in parts if part.strip()]
     return parts
@@ -126,7 +128,7 @@ def _paragraph_lines(paragraph) -> list[str]:
 def _tabbed_chords(paragraph, following) -> str | None:
     """Acordes que a app pôs em tabulações (por cima da sílaba certa) voltam a ser texto com espaços."""
     stops = [stop.position.pt for stop in paragraph.paragraph_format.tab_stops]
-    text = paragraph.text
+    text, notes = take_notes(annotated_text(paragraph))
     if not stops or "\t" not in text or following is None or not is_chord_line(text.replace("\t", " ")):
         return None
     pieces = text.split("\t")
@@ -136,7 +138,7 @@ def _tabbed_chords(paragraph, following) -> str | None:
     parts += [(stop, piece.strip()) for stop, piece in zip(sorted(stops), pieces[1:]) if piece.strip()]
     size = next((run.font.size.pt for run in paragraph.runs if run.font.size), None) or \
         (paragraph.style.font.size.pt if paragraph.style.font.size else 10)
-    return spaces_from_positions(parts, following.text, size)
+    return put_notes(spaces_from_positions(parts, following.text, size), notes)
 
 
 def _is_medley_title(paragraph) -> bool:

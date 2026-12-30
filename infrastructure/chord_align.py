@@ -35,6 +35,23 @@ def available() -> bool:
     return _font() is not None
 
 
+@functools.lru_cache(maxsize=1)
+def _note_font():
+    """Negrito e itálico, a letra das indicações a roxo."""
+    from PIL import ImageFont
+    for path in FONT_FILES:
+        try:
+            return ImageFont.truetype(path.replace("Regular", "BoldItalic").replace("calibri.", "calibriz."), MEASURE_SIZE)
+        except OSError:
+            continue
+    return _font()
+
+
+def note_width(text: str, size: float) -> float:
+    """Largura de uma indicação a roxo, em pontos."""
+    return _note_font().getlength(text) * size / MEASURE_SIZE
+
+
 def text_width(text: str, size: float) -> float:
     """Largura do texto em pontos, na Calibri com este tamanho."""
     return _font().getlength(text) * size / MEASURE_SIZE
