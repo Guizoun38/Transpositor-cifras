@@ -4,6 +4,7 @@ import unicodedata
 from dataclasses import replace
 from dataclasses import dataclass, field
 
+from domain.bars import EIGHTHS_NOTE_RE, is_eighth_count, odd_bars
 from domain.music import NOTE_TO_SEMITONE, is_chord_line, parse_chord, uses_flats
 
 # Nomes de secções usados pelo grupo e pela MultiTracks (com sinónimos e os do Cifra Club).
@@ -232,6 +233,9 @@ def parse_sheet_text(text: str, key: str | None = None) -> list[Block]:
         return blocks
     raw_lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     raw_lines = _without_head(raw_lines)
+    # A contagem 1 & 2 & 3 & 4 & nunca é letra: a app volta a pô-la no Word, já alinhada.
+    raw_lines = [EIGHTHS_NOTE_RE.sub("", line) if line.lstrip().startswith("[") else line
+                 for line in raw_lines if not is_eighth_count(line)]
     if not any(line.strip().startswith("[") and LABEL_RE.search(line) for line in raw_lines):
         return guess_sections(_split_on_blank_lines(raw_lines, key))
     blocks: list[Block] = []
@@ -696,7 +700,7 @@ def song_map(blocks: list[Block]) -> str:
     return " | ".join((f"{song}: " if song else "") + " · ".join(names) for song, names in parts)
 
 
-def doubts(blocks: list[Block]) -> list[str]:
+def doubts(blocks: list[Block], time_signature: str = "") -> list[str]:
     """O que convém confirmar, para mostrar no ecrã (não vai para o Word)."""
     found = []
     for block in blocks:
@@ -704,6 +708,8 @@ def doubts(blocks: list[Block]) -> list[str]:
             found.append(f"o nome do bloco {block.title}")
         for line in block.lines:
             found.extend(f"o acorde {chord} em {block.title}" for chord in line.unsure)
+            if time_signature == "4/4" and line.kind == "chords":
+                found.extend(f"os tempos do compasso {bar} em {block.title}" for bar in odd_bars(line.text))
     return found
 
 

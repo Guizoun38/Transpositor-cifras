@@ -4,6 +4,7 @@ from docx import Document
 
 from application.conversion import convert_musical_text
 from application.ports import DocumentProcessor
+from infrastructure.eighth_count import refresh_document
 
 
 def _iter_paragraphs(document):
@@ -63,5 +64,6 @@ class DocxProcessor(DocumentProcessor):
             lines = old.splitlines(keepends=True)
             new = "".join(convert_musical_text(line.rstrip("\r\n"), request) + line[len(line.rstrip("\r\n")):] for line in lines)
             _replace_runs(paragraph, new)
+        refresh_document(document)  # a contagem em colcheias volta a ficar por cima dos acordes novos
         output = io.BytesIO(); document.save(output)
         return output.getvalue()

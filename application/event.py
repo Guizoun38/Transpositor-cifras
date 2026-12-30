@@ -19,6 +19,7 @@ from application.sheet_creation import read_docx_songs
 from application.use_cases import process_document
 from domain.errors import InvalidConversionRequestError
 from domain.models import ConversionMode
+from infrastructure.eighth_count import refresh_document
 
 R_ID = qn("r:id")
 
@@ -98,6 +99,7 @@ def merge_sheets(files: list[bytes]) -> bytes:
         for element in _body_elements(source):
             _copy_links(element, source.part, result.part)
             anchor.addprevious(element)
+    refresh_document(result)  # o rodapé é o da primeira cifra: junta a legenda da contagem se for precisa
     output = io.BytesIO()
     result.save(output)
     return output.getvalue()

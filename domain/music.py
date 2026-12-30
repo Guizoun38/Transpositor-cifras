@@ -15,6 +15,7 @@ CHORD_RE = re.compile(rf"^([A-G](?:#|b)?)({CHORD_SUFFIX})(?:/([A-G](?:#|b)?))?$"
 NASHVILLE_RE = re.compile(r"^([b#]?)([1-7])([^/\s]*?)(?:/([b#]?)([1-7]))?$")
 TOM_RE = re.compile(r"(\bTom(?:\s*:\s*|\s+))([A-G](?:#|b)?m?)(?![#\w])", re.IGNORECASE)
 SECTION_LABEL_RE = re.compile(r"^(\s*\[[^\]]*\](?:\s*\d+ª?x\b)?\s*)(.*)$", re.IGNORECASE)
+COUNT_RE = re.compile(r"\s*1\s+2\s+3\s+4(?:\s+5\s+6\s+7\s+8|(?:\s+1\s+2\s+3\s+4)*)\s*")  # contar tempos, não graus
 REPEAT_RE = re.compile(r"^%+$")
 ORIGINAL_KEY_CONTEXT_RE = re.compile(
     r"\b(?:artista|banda|ritmo|bpm|tom\s+original)\b",
@@ -135,6 +136,8 @@ def split_trailing_annotation(text: str) -> tuple[str, str]:
 
 def is_nashville_line(text: str) -> bool:
     stripped = text.strip()
+    if COUNT_RE.fullmatch(stripped):
+        return False
     if not stripped or stripped.startswith("[") or re.search(r"\b(?:bpm|tom)\b", stripped, re.I) or re.fullmatch(r"\s*4/4\s*", stripped):
         return False
     musical_text, _ = split_trailing_annotation(stripped)

@@ -16,8 +16,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
+from domain.bars import eighth_marks, split_bars
 from domain.column_break import choose_column_break
 from infrastructure.chord_align import chord_positions
+from infrastructure.eighth_count import COUNT_LINE, fits_column, refresh_document
 from domain.sheet import Block, Song, artist_line, song_map, without_annotations, without_lyric_annotations
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "modelo_cifra.docx"
@@ -37,6 +39,7 @@ BODY_HEIGHT_CM = 29.7 - 3.3 - 1.8
 TAB_CHARS = 6
 MAP_LINE_CM = 0.45
 MAP_CHARS_PER_LINE = 110
+COUNT_LEGEND_CM = 0.75
 # Medida com o medley do Gui (Santidade + Primeira essência + ...): com os blocos colados, as linhas
 # ocupam menos do que a conta geral diz.
 MEDLEY_FACTOR = 0.93
@@ -58,6 +61,8 @@ def column_capacity(blocks: list[Block] | None = None, with_map: bool = True) ->
     height = BODY_HEIGHT_CM
     if with_map and blocks:
         height -= MAP_LINE_CM * map_lines(blocks)
+    if any(eighth_marks(line.text) for block in blocks or [] for line in block.lines if line.kind == "chords"):
+        height -= COUNT_LEGEND_CM  # as duas linhas do rodapé que explicam a contagem
     return height * CM_TO_PT * 0.95
 
 
@@ -99,7 +104,8 @@ def _block_height(block: Block, size: float, chars_per_line: int) -> float:
         if item.kind == "note":
             continue
         if item.kind == "chords":
-            height += chord_line
+            rows = split_bars(item.text, fits_column(size, _column_width_pt())) if eighth_marks(item.text) else [item.text]
+            height += chord_line * len(rows) + COUNT_LINE * sum(bool(eighth_marks(row)) for row in rows)
         else:
             height += max(1, math.ceil(_visible_length(item.text) / chars_per_line)) * lyric_line
     return height
@@ -268,6 +274,7 @@ def build_sheet_docx(song: Song) -> tuple[bytes, BuildReport]:
             paragraphs.append(paragraph)
         for paragraph in paragraphs[:-1]:
             paragraph.paragraph_format.keep_with_next = True
+    refresh_document(document)
     output = io.BytesIO()
     document.save(output)
     return output.getvalue(), report
