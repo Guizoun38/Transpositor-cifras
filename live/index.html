@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cifra Pronta Live</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Cifra Live">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
+<style>
+@font-face{font-family:Inter;src:url(fonts/inter-latin-wght-normal.woff2);font-weight:100 900;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url(fonts/space-grotesk-latin-wght-normal.woff2);font-weight:300 700;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(fonts/jetbrains-mono-latin-wght-normal.woff2);font-weight:100 800;font-display:swap}
+:root{--bg:#000;--card:#101615;--btn:#17201e;--line:#22302d;--ink:#f3f7f5;--lyric:#d9dfdc;--mute:#93a19c;--here:#2bc4b6;--grad:linear-gradient(90deg,#0e9f6e,#22b8cf);--note:#cbaaf5;--ch:#6fe3b4;--fs:20px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif}
+button,input{font:inherit;color:inherit}
+button{border:0;background:var(--btn);border-radius:12px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:2px solid var(--here);outline-offset:2px}
+[hidden]{display:none!important}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-weight:700;color:var(--ch)}
+/* entrada */
+#home{height:100%;overflow-y:auto;padding:22px max(18px,calc((100% - 1080px)/2)) 40px}
+#home h1{font-size:36px;line-height:1.05;letter-spacing:-.02em}
+#home h1 b{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:20px 0 16px}
+.tabs button{border-radius:99px;font-weight:600;color:var(--mute);min-height:48px}
+.tabs [aria-pressed=true]{background:var(--grad);color:#03130e}
+.card{background:var(--card);border-radius:18px;padding:18px;margin-bottom:12px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.top p{color:var(--here);font-weight:600;font-size:15px}.top h2{font-size:24px;line-height:1.15}
+.go{background:var(--here);color:#03130e;font-weight:700;border-radius:99px;padding:0 24px;min-height:52px}
+.row{display:flex;width:100%;align-items:center;gap:12px;text-align:left;background:none;border-radius:0;border-top:1px solid var(--line);padding:9px 0;min-height:58px}
+.row>span{flex:1}.row i{font-style:normal;color:var(--mute);width:18px;font-weight:600}
+.row strong{display:block;font-weight:600}.row small{color:var(--mute);font-size:14px}.row .mono{font-size:18px}
+.row[aria-current=true] strong{color:var(--here)}
+#q{width:100%;min-height:50px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:0 16px;margin-bottom:10px}
+#q::placeholder{color:var(--mute)}
+.foot{color:var(--mute);font-size:14px;margin-top:18px}
+@media(min-width:760px){.two{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:22px;align-items:start}.tabs{display:none}.two>div[hidden]{display:block!important}}
+summary{color:var(--mute);font-weight:600;padding:12px 4px;cursor:pointer}
+.event>summary{list-style:none;padding:0;color:inherit;font-weight:400}.event>summary::-webkit-details-marker{display:none}
+.event .top{margin:0}.event[open] .top{margin-bottom:12px}
+/* palavra do grupo */
+#lock{height:100%;display:grid;align-content:center;justify-content:center;grid-template-columns:minmax(0,380px);gap:14px;padding:24px}
+#lock h1{font-size:36px;line-height:1.05}#lock h1 b{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+#lock p{color:var(--mute)}#lock input{min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--card);padding:0 16px;width:100%}
+#lock form{display:grid;gap:10px}#err{color:#ffb4a8!important}
+.medley{font-size:.95em;color:#fff;padding-top:14px}
+/* tocar */
+#play{height:100%;display:flex;flex-direction:column}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px 8px}
+header h2{font-size:22px;line-height:1.15}header p{color:var(--mute);font-size:14px}
+#tom{display:flex;align-items:center;gap:8px;padding:0 14px;min-height:52px;color:var(--mute);flex:none}
+#tom b{font-size:25px}
+#map{display:flex;gap:5px;overflow-x:auto;padding:4px 18px 10px;scrollbar-width:none;flex:none}
+#map::-webkit-scrollbar{display:none}
+#map button{flex:1 0 auto;min-width:36px;padding:0 6px;border-radius:9px;font-size:14px;font-weight:600;white-space:nowrap}
+#map .past{color:#74827d;background:#0d1211}
+#map [aria-current=true]{background:var(--here);color:#03130e}
+#sheet{flex:1;overflow-y:auto;border-block:1px solid var(--line);padding:0 18px 55vh;font-size:var(--fs);position:relative;scrollbar-width:none;outline:0}
+#sheet::-webkit-scrollbar{display:none}
+.blk{padding:12px 0 16px;border-bottom:1px solid var(--line);opacity:.66;transition:opacity .15s}
+.blk.on{opacity:1}
+.blk h3{font-size:.86em;color:var(--mute);margin-bottom:2px}.blk h3 span{display:inline-block}.blk.on h3{color:#fff}
+.blk h3 em,.nt{color:var(--note);font-style:italic;font-weight:600;font-size:.82em}
+.ln{line-height:1.3;color:var(--lyric);margin-bottom:.22em}
+.w{display:inline-block;white-space:pre}.w.c{padding-top:1.32em}
+.a{position:relative;display:inline-block;white-space:pre}
+.a>.mono{position:absolute;left:0;bottom:100%;line-height:1.2;font-size:1.06em;white-space:nowrap}
+.a .nt{font-family:Inter,sans-serif;margin-left:.35em;font-size:.72em}
+.bar{line-height:1.7;font-size:1.04em}.bar s{text-decoration:none;color:#6d7b76}.bar span{display:inline-block;white-space:pre}
+nav{display:flex;gap:10px;padding:10px 18px calc(12px + env(safe-area-inset-bottom,0px))}
+nav button{min-width:54px;min-height:54px;font-weight:700;font-size:17px}
+#next{margin-left:auto;padding:0 20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#next i{font-style:normal;color:var(--here);margin-left:8px}
+#play.cols #sheet{overflow:auto hidden;columns:2;column-gap:44px;column-fill:auto;padding:0;margin:0 28px}
+#play.cols .blk{break-inside:avoid}
+#play.cols header,#play.cols #map,#play.cols nav{padding-inline:28px}
+/* bloco selecionado: branco com letra verde */
+.blk.on h3 span{background:#fff;color:#08734f;border-radius:7px;padding:1px 10px;margin-bottom:4px}
+#map [aria-current=true]{background:#fff;color:#08734f}
+/* painéis */
+#dim{position:fixed;inset:0;background:#000a;display:flex;align-items:flex-end;justify-content:center}
+#pan{background:#121918;width:100%;max-width:520px;max-height:82%;overflow-y:auto;border-radius:22px 22px 0 0;padding:20px 18px 24px}
+@media(min-width:760px){#dim{align-items:center}#pan{border-radius:22px}}
+#pan h2{font-size:21px;margin-bottom:14px}#pan h3{font-size:16px;margin:18px 0 8px}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.keys button{min-height:58px;font-size:20px;font-weight:700;background:#1e2927}
+.keys [aria-pressed=true]{background:var(--ch);color:#04120d}
+.seg{display:flex;gap:8px;margin-top:12px}.seg button{flex:1;font-weight:600;background:#1e2927;min-height:50px}
+.seg [aria-pressed=true]{background:var(--here);color:#03130e}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<main id="lock" hidden><h1>Cifra Pronta <b>Live</b></h1><p id="msg">Escreve a palavra do grupo. É a mesma do Arranjo, e só a escreves uma vez neste aparelho.</p>
+<form id="lf"><label for="word" hidden>Palavra do grupo</label><input id="word" type="password" placeholder="Palavra do grupo" autocomplete="current-password" autocapitalize="off"><button class="go" id="enter">Entrar</button></form><p id="err" role="alert"></p></main>
+<main id="home" hidden><h1>Cifra Pronta <b>Live</b></h1>
+<div class="tabs"><button id="t1" aria-pressed="true">Setlists</button><button id="t2" aria-pressed="false">Biblioteca</button></div>
+<div class="two"><div id="v1"></div><div id="v2" hidden><input id="q" type="search" placeholder="Procurar música ou ministro" aria-label="Procurar música ou ministro" autocomplete="off"><div id="lib"></div></div></div>
+<p class="foot" id="state"></p><p class="foot" id="inst">Para o teres como uma app: no menu do navegador, escolhe "Adicionar ao ecrã principal".</p></main>
+<main id="play" hidden><header><div><h2 id="ti"></h2><p id="su"></p></div><button id="tom" aria-label="Mudar o tom">Tom <b class="mono" id="kk"></b></button></header>
+<div id="map" aria-label="Mapa da música"></div><div id="sheet" tabindex="0"></div>
+<nav><button id="lst" aria-label="Lista de músicas">☰</button><button id="aa" aria-label="Tamanho da letra">Aa</button><button id="next"></button></nav></main>
+<div id="dim" hidden><div id="pan" role="dialog" aria-modal="true"></div></div>
+<script>
+{
+let S=[],SETS=[],MADE='';const $=i=>document.getElementById(i);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const KEYS=['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B'];
+const SH=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],FL=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
+const N={C:0,'B#':0,'C#':1,Db:1,D:2,'D#':3,Eb:3,E:4,Fb:4,F:5,'E#':5,'F#':6,Gb:6,G:7,'G#':8,Ab:8,A:9,'A#':10,Bb:10,B:11,Cb:11};
+const MIN=['Cm','C#m','Dm','Ebm','Em','Fm','F#m','Gm','G#m','Am','Bbm','Bm'];
+const FK=['F','Bb','Eb','Ab','Db','Gb','Cb','Dm','Gm','Cm','Fm','Bbm','Ebm','Abm'],root=k=>k.replace(/m$/,'');
+const flat=k=>FK.includes(k)||FK.includes(root(k)),mod=x=>(x%12+12)%12,pitch=k=>N[root(k)]; // regras iguais às do Arranjo
+let P={fs:0,num:false,keys:{}};
+try{P={...P,...JSON.parse(localStorage.getItem('live2')||'{}')}}catch(e){}
+const save=()=>{try{localStorage.setItem('live2',JSON.stringify(P))}catch(e){}};
+let cur=null,at=0,set=null,pos=0,mine=false; // set = setlist aberta (ou null) e pos = música dela
+
+const DEG=[1,'b2',2,'b3',3,4,'b5',5,'b6',6,'b7',7]; // iguais às do Arranjo
+// o tom que o músico escolheu só vale enquanto o tom da setlist (ou da cifra) for o mesmo
+const slot=(s,e,i)=>e?e.id+'-'+i:s.id,given=(s,e,i)=>e?e.i[i].k||s.k:s.k;
+const keyOf=(s,e,i)=>{const m=P.keys[slot(s,e,i)],b=given(s,e,i);return m&&m[1]===b?m[0]:b};
+const keyNow=()=>keyOf(cur,set,pos);
+function chord(c){
+  const m=/^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/.exec(c);if(!m)return c;
+  const k=keyNow(),o=pitch(cur.k);
+  if(P.num)return DEG[mod(N[m[1]]-o)]+m[2]+(m[3]?'/'+DEG[mod(N[m[3]]-o)]:'');
+  if(k===cur.k)return c;
+  const L=flat(k)?FL:SH,d=pitch(k)-o;
+  return L[mod(N[m[1]]+d)]+m[2]+(m[3]?'/'+L[mod(N[m[3]]+d)]:'');
+}
+const bars=t=>t.split(' ').map(x=>/^[A-G]/.test(x)?`<span class="mono">${esc(chord(x))}</span>`:`<s>${esc(x)}</s>`).join(' ');
+function line(l){
+  if(l.c)return `<div class="bar">${bars(l.c)}${l.n?` <span class="nt">${esc(l.n)}</span>`:''}</div>`;
+  if(l.n)return `<div class="nt">${esc(l.n)}</div>`;
+  // palavras inteiras não se partem; o acorde fica preso à sílaba
+  const W=[[]];
+  for(const [c,t,n] of l.s){
+    const p=(t||'').split(/(?<= )/);if(!p.length)p.push('');
+    p.forEach((x,i)=>{
+      if(i||(c&&!t)||(c&&W.at(-1).at(-1)?.t.endsWith(' ')))W.push([]);
+      W.at(-1).push({c:i?'':c,n:i?'':n,t:x});
+      if(x.endsWith(' ')&&i===p.length-1)W.push([]);
+    });
+  }
+  return '<div class="ln">'+W.filter(w=>w.length).map(w=>`<span class="w${w.some(a=>a.c||a.n)?' c':''}">`+w.map(a=>a.c||a.n?
+    `<span class="a"><span class="mono">${esc(a.c?chord(a.c):'')}${a.n?`<span class="nt">${esc(a.n)}</span>`:''}</span>${esc(a.t)||'\u200b'}</span>`:esc(a.t)).join('')+'</span>').join('')+'</div>';
+}
+const short=t=>{const [,n,d]=/^(.*?)\s*(\d*)$/.exec(t);return ({Intro:'I',Verso:'V','Pré-Refrão':'PR','Refrão':'R','Pós-Refrão':'PoR',Ponte:'P','Interlúdio':'It',Instrumental:'Is',Solo:'S',Turnaround:'Tu',Vamp:'Va',Tag:'T',Final:'F'}[n]||n.slice(0,3))+d};
+const wide=()=>innerWidth>=900&&innerWidth>innerHeight;
+
+function draw(){
+  const s=cur,cols=wide();
+  $('play').classList.toggle('cols',cols);
+  document.documentElement.style.setProperty('--fs',(innerWidth>=700?22:20)+P.fs*2+'px');
+  $('ti').textContent=s.t;$('su').textContent=[set?set.i[pos].w||s.w:s.w,s.b&&s.b+' Bpm',s.c].filter(Boolean).join(' · ');
+  $('kk').textContent=keyNow();
+  $('map').innerHTML=s.s.map((b,i)=>`<button data-i="${i}" aria-label="${esc(b.t)}">${esc(innerWidth>=700?b.t+(b.r?' '+b.r:''):short(b.t))}</button>`).join('');
+  $('sheet').innerHTML=s.s.map((b,i)=>`<section class="blk" data-i="${i}">${b.g?`<p class="medley"><strong>${esc(b.g)}</strong></p>`:''}<h3><span>${esc(b.t)}${b.r?' '+esc(b.r):''}</span>${b.m?` <em>${esc(b.m)}</em>`:''}</h3>${b.l.map(line).join('')}</section>`).join('');
+  fit();mark();jump(false);
+}
+function fit(){ // dois acordes nunca se tapam
+  for(const ln of $('sheet').querySelectorAll('.ln')){
+    let r=null;const lim=ln.getBoundingClientRect().right+12;
+    for(const c of ln.querySelectorAll('.a>.mono')){
+      let b=c.getBoundingClientRect();
+      if(r&&Math.abs(b.top-r.top)<4&&b.left<r.right+7){c.parentNode.style.marginLeft=r.right+7-b.left+'px';b=c.getBoundingClientRect()}
+      if(b.right>lim){const w=c.closest('.w');if(w.previousSibling&&w.previousSibling.nodeName!=='BR'){w.before(document.createElement('br'));b=c.getBoundingClientRect();if(!r||Math.abs(b.top-r.top)>4)c.parentNode.style.marginLeft='',b=c.getBoundingClientRect()}}
+      r=b;
+    }
+  }
+}
+const blocks=()=>[...$('sheet').children];
+function mark(){
+  blocks().forEach((b,i)=>b.classList.toggle('on',i===at));
+  [...$('map').children].forEach((b,i)=>{b.setAttribute('aria-current',i===at);b.className=i<at?'past':''});
+  const m=$('map').children[at];if(m)$('map').scrollTo({left:m.offsetLeft-$('map').clientWidth/2+m.clientWidth/2});
+  const n=cur.s[at+1],q=after();
+  $('next').hidden=!n&&!q;
+  $('next').innerHTML=n?`${esc(n.t)}<i>${wide()?'→':'↓'}</i>`:q?`${esc(set.i[q].t)}<i>›</i>`:'';
+}
+function jump(smooth=true){
+  const b=blocks()[at],sh=$('sheet');if(!b)return;mine=false;
+  const how=smooth&&!matchMedia('(prefers-reduced-motion:reduce)').matches?'smooth':'instant';
+  if(wide()){const x=b.getBoundingClientRect().left-sh.getBoundingClientRect().left;
+    const seen=x>=-2&&b.getBoundingClientRect().right<=sh.getBoundingClientRect().right;
+    if(!seen||!smooth)sh.scrollTo({left:sh.scrollLeft+x,behavior:how})}
+  else sh.scrollTo({top:b.offsetTop,behavior:how});
+  if(!smooth)requestAnimationFrame(()=>{if(!wide()&&!mine&&blocks()[at]===b)sh.scrollTo({top:b.offsetTop,behavior:'instant'})}); // pára um deslize a meio
+}
+function go(i){at=Math.max(0,Math.min(cur.s.length-1,i));mark();jump()}
+function next(){if(at<cur.s.length-1)go(at+1);else if(after())open(cur,set,after())}
+const after=()=>{if(set)for(let i=pos+1;i<set.i.length;i++)if(find(set.i[i]))return i;return 0};
+$('sheet').addEventListener('scroll',()=>{
+  if(!mine)return;const sh=$('sheet'),r=sh.getBoundingClientRect(),bs=blocks();
+  let i=wide()?bs.findIndex(b=>b.getBoundingClientRect().left>=r.left-4):bs.findLastIndex(b=>b.getBoundingClientRect().top<=r.top+r.height*.25);
+  if(i<0)i=0;if(i!==at){at=i;mark()}
+},{passive:true});
+for(const e of['touchmove','wheel'])$('sheet').addEventListener(e,()=>mine=true,{passive:true});
+$('sheet').onclick=e=>{const b=e.target.closest('.blk');if(b)go(+b.dataset.i)};
+$('map').onclick=e=>{const b=e.target.closest('button');if(b)go(+b.dataset.i)};
+$('next').onclick=next;
+addEventListener('keydown',e=>{
+  if(e.key==='Escape')return shut();
+  if($('play').hidden||!$('dim').hidden||(e.key===' '&&e.target.tagName==='BUTTON'))return;
+  if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){e.preventDefault();next()}
+  if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();go(at-1)}
+});
+
+/* navegação: o botão "voltar" do telemóvel funciona */
+const plain=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const find=i=>S.find(s=>s.f===i.f)||S.find(s=>plain(s.t)===plain(i.t)); // a cifra pode ter mudado de nome
+const open=(s,e,i)=>{location.hash=e?`setlist-${e.id}-${i}`:'musica-'+s.id};
+function route(){
+  if(waiting&&!/^#(setlist|musica)-/.test(location.hash)){use(waiting);waiting=null}
+  const m=/^#setlist-(\w+)-(\d+)$/.exec(location.hash),n=/^#musica-(\w+)$/.exec(location.hash);shut();
+  set=m&&SETS.find(e=>e.id===m[1])||null;pos=m?+m[2]:0;
+  cur=set?set.i[pos]&&find(set.i[pos]):n&&S.find(s=>s.id===n[1]);
+  if(cur){at=0;$('home').hidden=true;$('play').hidden=false;draw();$('sheet').focus({preventScroll:true})}
+  else{set=null;$('play').hidden=true;$('home').hidden=false;home()}
+  awake();
+}
+addEventListener('hashchange',()=>{if(S.length)route()});
+const button=(s,k,t,w,n,attrs,on)=>`<button class="row" ${attrs}${on?' aria-current="true"':''}>${n?`<i>${n}</i>`:''}<span><strong>${esc(t)}</strong><small>${esc(w)}</small></span><b class="mono">${esc(k)}</b></button>`;
+const row=s=>button(s,keyOf(s),s.t,s.w,0,`data-id="${s.id}"`,cur===s&&!set);
+const setRows=e=>e.i.map((x,i)=>{const s=find(x);
+  return s?button(s,keyOf(s,e,i),x.t,x.w||s.w,i+1,`data-e="${e.id}" data-p="${i}"`,set===e&&pos===i)
+  :`<p class="row"><i>${i+1}</i><span><strong>${esc(x.t)}</strong><small>Esta cifra já não está na biblioteca</small></span></p>`}).join('');
+const sorted=()=>S.slice().sort((a,b)=>a.t.localeCompare(b.t,'pt'));
+function lib(){const q=plain($('q').value.trim()),r=sorted().filter(s=>plain(s.t+' '+s.w).includes(q));
+  $('lib').innerHTML=r.map(row).join('')||'<p class="foot">Nenhuma música com esse nome.</p>'}
+const pad=n=>String(n).padStart(2,'0'),today=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
+const nice=d=>{const [y,m,x]=d.split('-').map(Number),t=new Date(y,m-1,x).toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long',...(Math.abs(new Date(y,m-1,x)-Date.now())>2e10&&{year:'numeric'})}).replace('-feira','');return t[0].toUpperCase()+t.slice(1)};
+const card=(e,shown)=>`<details class="card event"${shown?' open':''}><summary class="top"><div><p>${esc(nice(e.d))}</p><h2>${esc(e.e)}</h2></div>${e.i.some(find)?`<button class="go" data-e="${e.id}" data-p="${e.i.findIndex(find)}">Tocar</button>`:''}</summary>${setRows(e)}</details>`;
+function home(){
+  const t=today(),by=(a,b)=>a.d<b.d?-1:a.d>b.d?1:a.e.localeCompare(b.e,'pt'),next=SETS.filter(e=>e.d>=t).sort(by),old=SETS.filter(e=>e.d<t).sort(by).reverse().slice(0,12);
+  $('v1').innerHTML=(next.map((e,i)=>card(e,!i)).join('')||'<section class="card"><strong>Ainda não há setlists marcadas</strong><p class="foot" style="margin-top:4px">O ministro faz a setlist no Arranjo e carrega em "Guardar no Live". Aparece aqui sozinha.</p></section>')
+    +(old.length?`<details><summary>Setlists anteriores</summary>${old.map(e=>card(e)).join('')}</details>`:'');
+  lib();
+  const d=new Date(MADE);$('state').textContent=`${S.length} cifras. Dados de ${d.toLocaleDateString('pt-PT')} às ${pad(d.getHours())}:${pad(d.getMinutes())}.`;
+  $('inst').hidden=matchMedia('(display-mode:standalone)').matches||!!navigator.standalone;
+}
+const pick=d=>{if(d.e){const e=SETS.find(x=>x.id===d.e);if(e)open(null,e,+d.p)}else open(S.find(s=>s.id===d.id))};
+$('home').addEventListener('click',e=>{const b=e.target.closest('[data-id],[data-e]');if(b){e.preventDefault();pick(b.dataset)}});$('q').oninput=lib;
+const tab=n=>{$('v1').hidden=n===2;$('v2').hidden=n===1;$('t1').setAttribute('aria-pressed',n===1);$('t2').setAttribute('aria-pressed',n===2)};
+$('t1').onclick=()=>tab(1);$('t2').onclick=()=>tab(2);
+
+/* painéis */
+function shut(){$('dim').hidden=true}
+function show(h){$('pan').innerHTML=h;$('dim').hidden=false}
+$('dim').onclick=e=>{if(e.target===$('dim'))shut()};
+const redo=()=>{const a=at;save();draw();at=a;mark();jump(false)};
+function keysPanel(){show(`<h2>Mudar o tom</h2><div class="keys">${(/m$/.test(cur.k)?MIN:KEYS).map(k=>`<button data-k="${k}" aria-pressed="${pitch(k)===pitch(keyNow())}">${k}</button>`).join('')}</div>
+<div class="seg"><button data-n="" aria-pressed="${!P.num}">Acordes</button><button data-n="1" aria-pressed="${P.num}">Números</button></div>
+${keyNow()!==given(cur,set,pos)?`<div class="seg"><button data-k="${esc(given(cur,set,pos))}">Voltar ao tom ${esc(given(cur,set,pos))}</button></div>`:''}`)}
+function lookPanel(){show(`<h2>Tamanho da letra</h2><div class="seg" style="margin:0"><button data-f="-1" aria-label="Letra mais pequena">A−</button><button data-f="1" aria-label="Letra maior">A+</button></div>`)}
+$('tom').onclick=keysPanel;$('aa').onclick=lookPanel;
+$('lst').onclick=()=>show(`<h2>${set?esc(set.e):'Biblioteca'}</h2>${set?setRows(set):sorted().map(row).join('')}<div class="seg"><button data-h="1">Voltar à entrada</button></div>`);
+$('pan').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.k){const g=given(cur,set,pos),i=slot(cur,set,pos);if(d.k===g)delete P.keys[i];else P.keys[i]=[d.k,g];shut();redo()}
+  else if('n' in d){P.num=!!d.n;shut();redo()}
+  else if(d.f){P.fs=Math.max(-3,Math.min(6,P.fs+ +d.f));redo()}
+  else if(d.h){location.hash='entrada'}
+  else if(d.id||d.e){if(b.getAttribute('aria-current'))shut();else pick(d)}
+};
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(!$('play').hidden)redo()},150)});
+document.fonts?.ready.then(()=>{if(!$('play').hidden)redo()});
+
+/* o ecrã não se apaga enquanto se toca */
+let wake=null;
+async function awake(){try{
+  if($('play').hidden||document.hidden){await wake?.release();wake=null}
+  else if(!wake||wake.released)wake=await navigator.wakeLock?.request('screen')}catch(e){}}
+
+/* dados trancados com a palavra do grupo: mostra logo os que estão no aparelho e depois procura mais novos */
+const FILE='dados.bin',get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const shelf=()=>caches.open('dados');
+let word=get('palavra'),raw=null,last=0,waiting=null;
+async function unlock(buf,w){
+  const b=new Uint8Array(buf),e=new TextEncoder();
+  if(new TextDecoder().decode(b.slice(0,4))!=='CLv1')throw Error('formato');
+  const k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:b.slice(4,20),iterations:300000},await crypto.subtle.importKey('raw',e.encode(w.trim()),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(20,32)},k,b.slice(32))));
+}
+const use=d=>{S=d.songs;SETS=d.sets;MADE=d.feito};
+async function download(){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+  try{const r=await fetch(FILE+'?t='+Date.now(),{cache:'no-store',signal:c.signal});if(!r.ok)throw Error(r.status);last=Date.now();return await r.arrayBuffer()}finally{clearTimeout(t)}
+}
+function ask(m){$('home').hidden=$('play').hidden=true;$('lock').hidden=false;$('err').textContent=m||'';$('word').focus()}
+async function refresh(){ // a meio de uma música não se mexe em nada: entra ao voltar à entrada
+  if(Date.now()-last<60000)return;
+  try{const b=await download();if(b.byteLength<40||new TextDecoder().decode(b.slice(4,20))===new TextDecoder().decode(raw.slice(4,20)))return;
+    const d=await unlock(b,word);raw=b;(await shelf()).put(FILE,new Response(b));
+    if($('play').hidden){use(d);home()}else waiting=d}catch(e){}
+}
+async function start(){
+  try{raw=await (await (await shelf()).match(FILE))?.arrayBuffer()}catch(e){}
+  const old=!!raw;
+  if(!raw)try{raw=await download()}catch(e){return ask('Não consegui ir buscar as cifras. Vê se tens internet e tenta outra vez.')}
+  if(!word)return ask();
+  try{use(await unlock(raw,word))}catch(e){return ask('A palavra do grupo não está certa.')}
+  try{(await shelf()).put(FILE,new Response(raw))}catch(e){}
+  put('palavra',word);$('lock').hidden=true;route();
+  if(old)refresh();
+}
+$('lf').onsubmit=async e=>{e.preventDefault();const w=$('word').value.trim();if(!w)return;$('enter').textContent='A abrir…';$('err').textContent='';
+  try{raw=await download()}catch(e){} // a palavra pode ter mudado: tenta com os dados mais novos
+  if(raw)try{await unlock(raw,w);word=w;put('palavra',w);(await shelf()).put(FILE,new Response(raw));await start()}catch(e){ask('A palavra do grupo não está certa.')}
+  else ask('Não consegui ir buscar as cifras. Vê se tens internet e tenta outra vez.');
+  $('enter').textContent='Entrar'};
+document.addEventListener('visibilitychange',()=>{awake();if(!document.hidden&&S.length)refresh()});
+setInterval(()=>{if(!document.hidden&&S.length)refresh()},300000);
+start();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script></body></html>

@@ -19,6 +19,7 @@ concurrency: atualizar-excel
 
 permissions:
   contents: write
+  actions: write  # lançar a publicação do Live
 
 jobs:
   atualizar:
@@ -93,6 +94,7 @@ jobs:
             gh release create cifras-dados --repo "$GITHUB_REPOSITORY" --title "Cifras (trancadas)" \
               --notes "Pacote trancado com a palavra do grupo, para a Setlist do evento no site. Atualizado pelo robô." --latest=false
           gh release upload cifras-dados cifras.bin --clobber --repo "$GITHUB_REPOSITORY"
+          gh workflow run live.yml --ref main --repo "$GITHUB_REPOSITORY" || echo "::warning::O Live não foi atualizado."
       - name: Guardar o token renovado
         if: steps.config.outputs.ok == 'sim' && env.TEM_PAT == 'true'
         env:

@@ -1,0 +1,31 @@
+# Recebe uma setlist guardada no Arranjo ("Guardar no Live"). Vem trancada com a palavra do grupo: o que não abrir
+# com ela é recusado. Cada evento tem o seu ficheiro, por isso duas setlists ao mesmo tempo não se estragam.
+name: Guardar setlist no Live
+
+on:
+  workflow_dispatch:
+    inputs:
+      dados:
+        description: "Setlist trancada (enviada pelo Arranjo)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  guardar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Confirmar e guardar
+        env:
+          DADOS: ${{ inputs.dados }}
+          CHAVE_CIFRAS: ${{ secrets.CHAVE_CIFRAS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install --quiet python-docx==1.2.0 cryptography==50.0.1 pillow PyMuPDF==1.28.0
+          python3 ferramentas/publicar_live.py setlist nova
+          gh release upload cifras-dados nova/setlist-*.bin --clobber --repo "$GITHUB_REPOSITORY"
+          gh workflow run live.yml --ref main --repo "$GITHUB_REPOSITORY"
