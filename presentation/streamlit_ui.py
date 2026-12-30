@@ -5,6 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from application.catalog import WrongPassword, download_package, open_package
+from application.live import SITE_URL, send_setlist, setlist
 from application.event import build_event, next_sunday, numbers_filename, retune, to_numbers, transpose_sheet
 from application.models import ConversionRequest
 from application.zip_files import zip_for_windows
@@ -482,6 +483,9 @@ def _event_from_catalog():
     order = sorted(range(len(chosen)), key=lambda i: (edited[i]["Ordem"] or 0, i))
     st.write("Ordem final: " + " · ".join(f"{n}. {edited[i]['Música']} ({edited[i]['Quem canta']} – Tom {edited[i]['Tom']})"
                                           for n, i in enumerate(order, start=1)))
+    _live_buttons(date, name, [{"word": labels[chosen[i]]["word"], "song": edited[i]["Música"],
+                                "who": edited[i]["Quem canta"] or labels[chosen[i]]["who"],
+                                "key": edited[i]["Tom"] or labels[chosen[i]]["key"]} for i in order])
     if st.button("Criar o ficheiro do evento", type="primary", key="event_catalog_make"):
         sheets = []
         for i in order:
@@ -491,6 +495,36 @@ def _event_from_catalog():
                 data = retune(data, row["Quem canta"] or entry["who"], row["Tom"] or entry["key"])
             sheets.append(data)
         _make_event(sheets, date, name, kind)
+
+
+def _live_token() -> str:
+    try:
+        return st.secrets.get("LIVE_TOKEN", "") or os.environ.get("LIVE_TOKEN", "")
+    except Exception:  # sem ficheiro de segredos
+        return os.environ.get("LIVE_TOKEN", "")
+
+
+def _live_buttons(date, name, items):
+    """Guardar a setlist na página Live. Só aparece quando a chave LIVE_TOKEN está nos segredos do site."""
+    if not _live_token():
+        return
+    columns = st.columns(2)
+    save = columns[0].button("Guardar no Live", key="event_live_save",
+                             help="A equipa vê esta setlist no Live, nesta data. Guardar outra vez substitui a anterior.")
+    remove = columns[1].button("Tirar do Live", key="event_live_remove",
+                               help="Tira do Live a setlist deste evento, nesta data.")
+    if not (save or remove):
+        return
+    try:
+        with st.spinner("A enviar para o Live…"):
+            send_setlist(setlist(date.isoformat(), name, items if save else []), _group_word(), _live_token())
+    except ValueError as exc:
+        st.error(str(exc))
+    except OSError:
+        st.error("Não consegui falar com o Live. Tente outra vez daqui a pouco; se continuar, avise o Gui.")
+    else:
+        done = "enviada. Aparece" if save else "retirada. Desaparece"
+        st.success(f"Setlist {done} no [Live]({SITE_URL}) daqui a 1 ou 2 minutos.")
 
 
 def _event_from_uploads():

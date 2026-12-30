@@ -65,3 +65,21 @@ def test_transposes_a_sheet_from_the_library(page):
     assert ["G", "C"] in lines(chords[1]) and ["1", "4"] in lines(numbers[1])
     page.selectbox(key=f"transpose_key_{WORD}").set_value("A").run()
     assert not page.success  # o resultado antigo sai do ecrã ao mudar o tom
+
+
+def test_setlist_goes_to_live_only_with_the_key(page, monkeypatch):
+    sent = []
+    monkeypatch.setattr("presentation.streamlit_ui.send_setlist", lambda *args: sent.append(args))
+    monkeypatch.delenv("LIVE_TOKEN", raising=False)
+    page.text_input(key="event_group_word").set_value("ovelha azul").run()
+    page.multiselect(key="event_songs").set_value(["Canção — Ap Daniela (Tom E)"]).run()
+    assert not page.exception and not _has(page.button, "event_live_save")
+    monkeypatch.setenv("LIVE_TOKEN", "chave")
+    page.run()
+    page.button(key="event_live_save").click().run()
+    assert not page.exception and page.success
+    content, word, token = sent[0]
+    assert (word, token, content["e"]) == ("ovelha azul", "chave", "Culto de Domingo")
+    assert content["i"] == [{"f": WORD, "t": "Canção", "w": "Ap Daniela", "k": "E"}]
+    page.button(key="event_live_remove").click().run()
+    assert sent[1][0]["i"] == [] and sent[1][0]["id"] == content["id"]

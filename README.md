@@ -116,6 +116,12 @@ A app junta tudo num Word, cada cifra numa página com o seu cabeçalho: `AAAA-M
 - No separador "Setlist do evento", o ministro escreve a palavra do grupo, escolhe as músicas, a ordem, quem canta e o tom. Se mudar o tom, o site transpõe a cifra. Sai um Word e um PDF do evento.
 - Sem a palavra, o pacote não se lê. Se `CHAVE_CIFRAS` estiver também nos segredos do Streamlit, o site não a pede.
 
+## Live (página para tocar)
+
+- <https://guizoun38.github.io/transpositor-cifras/>: site parado no GitHub Pages (pasta `live/`), com a biblioteca toda e as setlists por data. Não adormece e abre sem internet depois da primeira visita.
+- `live.yml` publica-o quando há cifras novas, uma setlist nova ou a página muda. Os dados vão trancados com a palavra do grupo.
+- No separador "Setlist do evento", "Guardar no Live" envia a setlist (trancada) ao robô `setlist-live.yml`, que a guarda na release `cifras-dados` e volta a publicar. Precisa de `LIVE_TOKEN` nos segredos do Streamlit: uma chave do GitHub só para este repositório e só com a permissão Actions (Read and write). Sem ela, os botões não aparecem.
+
 ## Editar cifra (página do Word no site)
 
 - Carrega-se um Word e ele aparece como página: colunas, cabeçalho, rodapé e acordes no sítio. Edita-se ali e descarrega-se em Word e PDF.

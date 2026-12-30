@@ -1,0 +1,40 @@
+# Publica a página Live (GitHub Pages) com a biblioteca e as setlists, trancadas com a palavra do grupo.
+# Corre quando há cifras novas (atualizar-excel.yml), uma setlist nova (setlist-live.yml) ou a página muda.
+name: Publicar o Live
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["live/**", "application/live.py", "ferramentas/publicar_live.py", ".github/workflows/live.yml"]
+
+concurrency: live
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Preparar a página e os dados
+        env:
+          CHAVE_CIFRAS: ${{ secrets.CHAVE_CIFRAS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-crosextra-carlito > /dev/null
+          pip install --quiet python-docx==1.2.0 cryptography==50.0.1 pillow PyMuPDF==1.28.0
+          mkdir -p dados
+          gh release download cifras-dados --repo "$GITHUB_REPOSITORY" --dir dados --pattern "*.bin"
+          python3 ferramentas/publicar_live.py site dados/cifras.bin dados site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: pages
+        uses: actions/deploy-pages@v5
