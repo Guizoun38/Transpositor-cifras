@@ -99,7 +99,7 @@ def merge_sheets(files: list[bytes]) -> bytes:
         for element in _body_elements(source):
             _copy_links(element, source.part, result.part)
             anchor.addprevious(element)
-    refresh_document(result)  # o rodapé é o da primeira cifra: junta a legenda da contagem se for precisa
+    refresh_document(result)  # a legenda da contagem só no rodapé das músicas que a têm
     output = io.BytesIO()
     result.save(output)
     return output.getvalue()

@@ -10,6 +10,7 @@ import io
 import re
 
 from docx import Document
+from docx.enum.section import WD_SECTION
 from docx.enum.text import WD_LINE_SPACING, WD_TAB_ALIGNMENT
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
@@ -19,6 +20,7 @@ from domain.bars import COUNTS, eighth_marks, is_eighth_count, split_bars
 from infrastructure.chord_align import available, note_width, text_width
 from infrastructure.docx_notes import run_groups
 
+RELATION = qn("r:id").removesuffix("id")
 PURPLE = RGBColor(0x77, 0x20, 0x6D)
 COUNT_SIZE = 5
 COUNT_LINE = 5.5
@@ -124,39 +126,75 @@ def _is_plain(paragraph) -> bool:
         and paragraph._p.find(qn("w:hyperlink")) is None
 
 
-def _refresh_legend(document, times: set[str]):
-    """No rodapé, uma linha por cada tipo de contagem que a cifra usa. Sem contagem, nenhuma."""
-    wanted = [text for time, text in LEGEND.items() if time in times] + ([LEGEND_END] if times else [])
-    for index, section in enumerate(document.sections):
-        footer = section.footer
-        if index and footer.is_linked_to_previous:
-            continue
-        paragraphs = footer.paragraphs
-        present = [p for p in paragraphs if p.text.lstrip("*").strip() in (*LEGEND.values(), LEGEND_END)]
-        if [p.text.lstrip("*").strip() for p in present] == wanted:
-            continue
-        for paragraph in present:
-            paragraph._p.getparent().remove(paragraph._p)
-        if not wanted:
-            continue
-        style = next((p.style for p in reversed(paragraphs) if p.text.strip()), None)
-        for text in wanted:
-            paragraph = footer.add_paragraph(style=style)
-            paragraph.paragraph_format.space_before = paragraph.paragraph_format.space_after = Pt(0)
-            paragraph.add_run("*")
-            paragraph.add_run(text).font.color.rgb = PURPLE
+def _own_footer(section, source):
+    """Dá à secção um rodapé só dela, igual ao que estava a herdar."""
+    footer = section.footer
+    footer.is_linked_to_previous = False
+    for child in list(footer._element):
+        footer._element.remove(child)
+    for child in source._element.iterchildren():
+        element = copy.deepcopy(child)
+        for node in element.iter():
+            for name, value in node.attrib.items():
+                if name.startswith(RELATION) and value in source.part.rels:
+                    rel = source.part.rels[value]
+                    target = rel.target_ref if rel.is_external else rel.target_part
+                    node.set(name, footer.part.relate_to(target, rel.reltype, is_external=rel.is_external))
+        footer._element.append(element)
+
+
+def _write_legend(footer, wanted: list[str]):
+    paragraphs = footer.paragraphs
+    present = [p for p in paragraphs if p.text.lstrip("*").strip() in (*LEGEND.values(), LEGEND_END)]
+    if [p.text.lstrip("*").strip() for p in present] == wanted:
+        return
+    for paragraph in present:
+        paragraph._p.getparent().remove(paragraph._p)
+    if not wanted:
+        return
+    style = next((p.style for p in reversed(paragraphs) if p.text.strip()), None)
+    for text in wanted:
+        paragraph = footer.add_paragraph(style=style)
+        paragraph.paragraph_format.space_before = paragraph.paragraph_format.space_after = Pt(0)
+        paragraph.add_run("*")
+        paragraph.add_run(text).font.color.rgb = PURPLE
+
+
+def _refresh_legend(sections, times: list[set[str]]):
+    """No rodapé de cada música (secção), uma linha por cada tipo de contagem que ela usa. Sem contagem, nenhuma."""
+    times = list(times)
+    for index in range(1, len(sections)):  # secções na mesma página partilham o rodapé
+        if sections[index].start_type == WD_SECTION.CONTINUOUS:
+            start = index - 1
+            while start and sections[start].start_type == WD_SECTION.CONTINUOUS:
+                start -= 1
+            joined = times[start] | times[index]
+            times[start:index + 1] = [joined] * (index + 1 - start)
+    linked = [bool(index) and section.footer.is_linked_to_previous for index, section in enumerate(sections)]
+    for index in range(len(sections) - 1, 0, -1):
+        if linked[index] and times[index] != times[index - 1]:
+            owner = index - 1
+            while linked[owner]:
+                owner -= 1
+            _own_footer(sections[index], sections[owner].footer)
+            linked[index] = False
+    for section, inherits, used in zip(sections, linked, times):
+        if not inherits:
+            _write_legend(section.footer, [text for time, text in LEGEND.items() if time in used] + ([LEGEND_END] if used else []))
 
 
 def refresh_document(document) -> bool:
     """Refaz a contagem no Word aberto. Diz se mudou alguma coisa."""
     if not available():
         return False
-    changed, times = False, set()
+    changed = False
     sections = list(document.sections)
+    times = [set() for _ in sections]
     current = 0
     for element in [e for e in document.element.body.iterchildren() if e.tag == qn("w:p")]:
         paragraph = Paragraph(element, document._body)
-        section = sections[min(current, len(sections) - 1)]
+        index = min(current, len(sections) - 1)
+        section = sections[index]
         properties = element.find(qn("w:pPr"))
         ends_section = properties is not None and properties.find(qn("w:sectPr")) is not None
         if ends_section:
@@ -179,9 +217,9 @@ def refresh_document(document) -> bool:
             if eighth_marks(_music(line, size)[0], time_signature):
                 _put_count(line, size, time_signature)
         changed = True
-        times.add(time_signature)
+        times[index].add(time_signature)
     if changed:
-        _refresh_legend(document, times)
+        _refresh_legend(sections, times)
     return changed
 
 
