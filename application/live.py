@@ -26,7 +26,7 @@ from infrastructure.chord_align import available, text_width
 
 MAGIC = b"CLv1"
 ITERATIONS = 300_000  # igual em live/index.html
-SITE_URL = "https://guizoun38.github.io/transpositor-cifras/"
+SITE_URL = "https://guizoun38.github.io/Transpositor-cifras/"
 DISPATCH_URL = "https://api.github.com/repos/Guizoun38/Transpositor-cifras/actions/workflows/setlist-live.yml/dispatches"
 SIZE = 10  # tamanho da letra nas cifras do grupo; só conta a proporção
 VOWELS = "aeiouáéíóúâêôãõàü"
