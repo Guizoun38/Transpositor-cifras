@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from application.catalog import WrongPassword, download_package, open_package
-from application.event import build_event, next_sunday, numbers_filename, retune, to_numbers
+from application.event import build_event, next_sunday, numbers_filename, retune, to_numbers, transpose_sheet
 from application.models import ConversionRequest
 from application.zip_files import zip_for_windows
 from application.sheet_creation import (create_sheets, detect_key, learn_column_break, read_docx_songs,
@@ -26,6 +26,7 @@ LABELS = {ConversionMode.CHORDS_TO_CHORDS: "Acordes para acordes",
           ConversionMode.NASHVILLE_TO_CHORDS: "Nashville para acordes"}
 OTHER_SINGER = "Outra pessoa…"
 OTHER_EVENT = "Outro…"
+FROM_GROUP, FROM_COMPUTER = "Cifras do grupo", "Ficheiros do meu computador"
 # Acordes, números ou os dois: para cada opção, os ficheiros a fazer (True = em números do Nashville).
 FORMATS = {"Acordes": [False], "Nashville (números)": [True], "Os dois": [False, True]}
 EVENT_NAMES = ["Culto de Domingo", "Ensaio", "Reunião de Membros", "Conferência", "Vigília", OTHER_EVENT]
@@ -141,6 +142,14 @@ def _transpose_tab():
         "Os ficheiros são processados em memória para gerar a cópia convertida. "
         "O documento original nunca é alterado."
     )
+    source = st.radio("De onde vem a cifra", [FROM_COMPUTER, FROM_GROUP], horizontal=True, key="transpose_source")
+    if source == FROM_GROUP:
+        _transpose_from_catalog()
+    else:
+        _transpose_upload()
+
+
+def _transpose_upload():
     uploaded = st.file_uploader("Carregar ficheiro", type=["docx", "pdf"])
     mode = st.selectbox("Modo de conversão", list(ConversionMode), format_func=LABELS.get)
     source = st.selectbox("Tom original", TONES, index=TONES.index("Ab")) if mode is not ConversionMode.NASHVILLE_TO_CHORDS else None
@@ -157,6 +166,47 @@ def _transpose_tab():
             st.error(str(exc))
     if st.session_state.get("result"):
         _download("Descarregar", st.session_state.result, st.session_state.name, "transpose_result")
+
+
+def _transpose_from_catalog():
+    """Transpõe uma cifra da biblioteca do grupo, sem a ir buscar à pasta."""
+    catalog = _group_catalog("transpose")
+    if catalog is None:
+        return
+    entries, files = catalog
+    labels = _song_labels(entries, files)
+    chosen = st.selectbox("Música (escreva para procurar)", list(labels), index=None, key="transpose_song",
+                          placeholder="Escolha a música")
+    _refresh_line(len(labels), "transpose")
+    if not chosen:
+        return
+    entry = labels[chosen]
+    columns = st.columns(2)
+    # A chave leva o nome do ficheiro: ao mudar de música, voltam a pessoa e o tom dessa cifra.
+    people = _people(entries) + [OTHER_SINGER]
+    who = columns[0].selectbox("Quem canta", people, index=people.index(entry["who"]) if entry["who"] in people else 0,
+                               key=f"transpose_who_{entry['word']}")
+    if who == OTHER_SINGER:
+        who = columns[0].text_input("Nome (com título, ex.: Pra. Ana)", key="transpose_other").strip()
+    tones = [t + "m" for t in TONES] if entry["key"].endswith("m") else TONES
+    key = columns[1].selectbox("Novo tom", tones, index=tones.index(entry["key"]) if entry["key"] in tones else 0,
+                               key=f"transpose_key_{entry['word']}", help=f"A cifra do grupo está em {entry['key']}.")
+    kind = st.radio("Descarregar em", list(FORMATS), horizontal=True, key="transpose_format")
+    wanted = (entry["word"], who, key, kind)
+    if st.button("Transpor cifra", type="primary", key="transpose_make", disabled=not who):
+        try:
+            made = transpose_sheet(files[entry["word"]], entry["song"], who, key, FORMATS[kind])
+            st.session_state.transposed = (wanted, made)
+        except ValueError as exc:
+            st.session_state.pop("transposed", None)
+            st.error(str(exc))
+    done, made = st.session_state.get("transposed", (None, []))
+    if done != wanted:  # mudou a música, a pessoa ou o tom: os botões antigos já não servem
+        return
+    st.success(f"{entry['song']} – {who} – Tom {key}: pronta. A cifra do grupo não foi alterada.")
+    for filename, data in made:
+        _download("Nashville" if filename.endswith(" - Nashville.docx") else "Acordes", data, filename,
+                  f"transposed_{filename}")
 
 
 def _singer_picker(prefix: str, default_key: str = "C") -> list[tuple[str, str]]:
@@ -334,6 +384,51 @@ def _group_word() -> str:
     return saved or st.session_state.get("group_word", "")
 
 
+def _group_catalog(prefix: str):
+    """(catálogo, ficheiros) das cifras do grupo, ou None enquanto não houver a palavra certa.
+
+    A palavra escreve-se uma vez por visita: serve para todos os separadores."""
+    saved = _group_word()
+    word = saved or st.text_input("Palavra do grupo", type="password", help="Pergunte-a ao Gui.",
+                                  key=f"{prefix}_group_word")
+    if not word:
+        st.info("Escreva a palavra do grupo para ver as cifras.")
+        return None
+    try:
+        with st.spinner("A ir buscar as cifras do grupo…"):
+            catalog = _catalog(word)
+    except WrongPassword as exc:
+        st.session_state.pop("group_word", None)
+        st.error(str(exc))
+        return None
+    except OSError:
+        st.warning("As cifras do grupo ainda não estão disponíveis. Use \"Ficheiros do meu computador\" "
+                   "ou tente mais tarde.")
+        return None
+    if not saved:
+        st.session_state.group_word = word
+        st.rerun()  # os outros separadores também ficam abertos
+    return catalog
+
+
+def _song_labels(entries, files) -> dict[str, dict]:
+    return {f"{e['song']} — {e['who']} (Tom {e['key']})": e for e in entries if e["word"] in files}
+
+
+def _people(entries) -> list[str]:
+    return sorted({e["who"] for e in entries if e["who"]} | set(SINGERS))
+
+
+def _refresh_line(total: int, prefix: str):
+    columns = st.columns([3, 1])
+    columns[0].caption(f"{total} cifras no catálogo do grupo. A lista atualiza-se sozinha "
+                       "(as cifras novas da pasta aparecem em menos de meia hora).")
+    if columns[1].button("🔄 Atualizar lista", key=f"{prefix}_refresh_catalog"):
+        _package.clear()
+        _catalog.clear()
+        st.rerun()
+
+
 def _event_header():
     columns = st.columns(3)
     date = columns[0].date_input("Data do evento", next_sunday(), format="DD/MM/YYYY",
@@ -354,9 +449,9 @@ def _make_event(files, date, name, kind):
 def _event_tab():
     st.caption("Monte a setlist de um evento: escolha as músicas, a ordem, quem canta e o tom. "
                "Sai um só Word (e PDF) para enviar à equipa, com cada cifra numa página.")
-    source = st.radio("De onde vêm as cifras", ["Cifras do grupo", "Ficheiros do meu computador"], horizontal=True,
+    source = st.radio("De onde vêm as cifras", [FROM_GROUP, FROM_COMPUTER], horizontal=True,
                       key="event_source")
-    if source == "Cifras do grupo":
+    if source == FROM_GROUP:
         _event_from_catalog()
     else:
         _event_from_uploads()
@@ -365,37 +460,18 @@ def _event_tab():
 
 
 def _event_from_catalog():
-    if not _group_word():
-        word = st.text_input("Palavra do grupo", type="password", help="Pergunte-a ao Gui.")
-        if not word:
-            st.info("Escreva a palavra do grupo para ver as cifras.")
-            return
-        st.session_state.group_word = word
-    try:
-        with st.spinner("A ir buscar as cifras do grupo…"):
-            entries, files = _catalog(_group_word())
-    except WrongPassword as exc:
-        st.session_state.pop("group_word", None)
-        st.error(str(exc))
+    catalog = _group_catalog("event")
+    if catalog is None:
         return
-    except OSError:
-        st.warning("As cifras do grupo ainda não estão disponíveis. Use \"Ficheiros do meu computador\" "
-                   "ou tente mais tarde.")
-        return
-    labels = {f"{e['song']} — {e['who']} (Tom {e['key']})": e for e in entries if e["word"] in files}
+    entries, files = catalog
+    labels = _song_labels(entries, files)
     chosen = st.multiselect("Músicas (escreva para procurar; a ordem é a da escolha)", list(labels),
                             key="event_songs", placeholder="Escolha as músicas")
-    columns = st.columns([3, 1])
-    columns[0].caption(f"{len(labels)} cifras no catálogo do grupo. A lista atualiza-se sozinha "
-                       "(as cifras novas da pasta aparecem em menos de meia hora).")
-    if columns[1].button("🔄 Atualizar lista", key="refresh_catalog"):
-        _package.clear()
-        _catalog.clear()
-        st.rerun()
+    _refresh_line(len(labels), "event")
     date, name, kind = _event_header()
     if not chosen:
         return
-    people = sorted({e["who"] for e in entries if e["who"]} | set(SINGERS))
+    people = _people(entries)
     rows = [{"Ordem": n, "Música": labels[c]["song"], "Cifra de": f"{labels[c]['who']} – Tom {labels[c]['key']}",
              "Quem canta": labels[c]["who"], "Tom": labels[c]["key"]} for n, c in enumerate(chosen, start=1)]
     st.caption("Mude a Ordem, quem canta ou o Tom. Se mudar o tom, o site transpõe a cifra sozinho.")
