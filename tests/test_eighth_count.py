@@ -30,8 +30,8 @@ def _body(data):
     return [p.text for p in Document(io.BytesIO(data)).paragraphs]
 
 
-def _footer(data):
-    return [p.text for p in Document(io.BytesIO(data)).sections[0].footer.paragraphs]
+def _footer(data, song=0):
+    return [p.text for p in Document(io.BytesIO(data)).sections[song].footer.paragraphs]
 
 
 def _assert_aligned(data):
@@ -96,11 +96,12 @@ def test_three_beat_bars_count_to_three_when_they_have_six_positions(time):
     assert "4 posições; em " + time in _make("[Solo]\n| Am /// |", meta=meta).doubts[0]
 
 
-def test_event_explains_each_kind_of_count_once():
+def test_event_explains_in_each_song_only_its_own_count():
     six = SongMeta("T", "B", "C", "", "6/8", "https://example.com")
     files = [_make("[Solo]\n| C // F // |", meta=six).data, _make(f"[Solo]\n{BAR}").data, _make(f"[Final]\n{BAR}").data]
     _, data = build_event(files, dt.date(2027, 1, 3), "Ensaio", False)
-    assert _footer(data)[3:] == ["*" + LEGEND["4/4"], "*" + LEGEND["6/8"], "*" + LEGEND_END]
+    assert _footer(data)[3:] == ["*" + LEGEND["6/8"], "*" + LEGEND_END]
+    assert _footer(data, 1)[3:] == _footer(data, 2)[3:] == ["*" + LEGEND["4/4"], "*" + LEGEND_END]
 
 
 def test_other_time_signatures_are_not_counted():
@@ -141,10 +142,13 @@ def test_reading_a_sheet_back_ignores_the_count():
     assert _body(standardize_docx(data)[0].data) == _body(data)
 
 
-def test_event_keeps_the_legend_when_only_the_second_sheet_needs_it():
-    files = [_make("[Solo]\n| C /// |").data, _make(f"[Solo]\n{BAR}").data]
+def test_event_puts_the_legend_only_in_the_song_that_has_the_count():
+    plain = _make("[Solo]\n| C /// |").data
+    files = [plain, _make(f"[Solo]\n{BAR}").data, plain]
     _, data = build_event(files, dt.date(2027, 1, 3), "Ensaio", False)
-    assert _footer(data)[-2:] == ["*" + LEGEND["4/4"], "*" + LEGEND_END]
+    assert _footer(data) == _footer(data, 2) == _footer(plain)
+    assert _footer(data, 1) == [*_footer(plain), "*" + LEGEND["4/4"], "*" + LEGEND_END]
+    assert _footer(refresh_counts(data), 1) == _footer(data, 1)
     assert _body(data).count(COUNT) == 1
 
 
