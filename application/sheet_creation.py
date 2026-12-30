@@ -12,10 +12,10 @@ from domain.models import ConversionMode
 from domain.music import is_chord_line, transpose_chord
 from docx.oxml.ns import qn
 
-from domain.sheet import (SINGERS, Block, Line, Song, SongMeta, chords_to_bars, split_artist, doubts, medley_songs,
+from domain.sheet import (INVISIBLE_RE, NBSP_RE, SINGERS, Block, Line, Song, SongMeta, chords_to_bars, split_artist, doubts, medley_songs,
                           organize_blocks, parse_sheet_text)
-from infrastructure.chord_align import spaces_from_positions
-from infrastructure.docx_notes import annotated_text
+from infrastructure.chord_align import available, spaces_from_positions, text_width
+from infrastructure.docx_notes import annotated_text, run_groups
 from infrastructure.docx_builder import BuildReport, build_sheet_docx
 
 KEY = r"([A-G](?:#|b)?m?)"
@@ -125,20 +125,47 @@ def _paragraph_lines(paragraph) -> list[str]:
     return parts
 
 
-def _tabbed_chords(paragraph, following) -> str | None:
-    """Acordes que a app pôs em tabulações (por cima da sílaba certa) voltam a ser texto com espaços."""
-    stops = [stop.position.pt for stop in paragraph.paragraph_format.tab_stops]
-    text, notes = take_notes(annotated_text(paragraph))
-    if not stops or "\t" not in text or following is None or not is_chord_line(text.replace("\t", " ")):
+def _size(paragraph) -> float:
+    size = next((run.font.size for note, runs in run_groups(paragraph) if not note for run in runs if run.font.size), None) \
+        or paragraph.style.font.size
+    return size.pt if size else 10
+
+
+def _is_fixed_width(paragraph) -> bool:
+    fonts = [run.font.name for run in paragraph.runs] + [paragraph.style.font.name]
+    return any(re.search(r"mono|courier|consolas", font or "", re.I) for font in fonts)
+
+
+def _clean(text: str) -> str:
+    return NBSP_RE.sub(" ", INVISIBLE_RE.sub("", text))
+
+
+def _chords_over_lyric(paragraph, following) -> str | None:
+    """Os acordes no Word estão no sítio certo à vista: com tabulações ou com espaços, numa letra em que um
+    espaço é mais estreito do que uma sílaba. Aqui voltam a ser texto de largura fixa, por cima da mesma sílaba.
+
+    None quando a linha não é de acordes por cima de letra, ou usa as tabulações normais do Word (essas ficam).
+    """
+    if following is None or "\n" in paragraph.text or not available():
         return None
-    pieces = text.split("\t")
-    if len(pieces) - 1 > len(stops):
+    text, notes = take_notes(_clean(annotated_text(paragraph)))
+    stops = sorted(stop.position.pt for stop in paragraph.paragraph_format.tab_stops)
+    if "|" in text or not is_chord_line(text.replace("\t", " ")) or ("\t" not in text and _is_fixed_width(paragraph)):
         return None
-    parts = [(0.0, pieces[0])] if pieces[0].strip() else []
-    parts += [(stop, piece.strip()) for stop, piece in zip(sorted(stops), pieces[1:]) if piece.strip()]
-    size = next((run.font.size.pt for run in paragraph.runs if run.font.size), None) or \
-        (paragraph.style.font.size.pt if paragraph.style.font.size else 10)
-    return put_notes(spaces_from_positions(parts, following.text, size), notes)
+    lyric = _clean(following.text.split("\n")[0])
+    if not lyric.strip() or lyric.lstrip().startswith("[") or is_chord_line(lyric.replace("\t", " ")) or "\t" in lyric:
+        return None
+    size, x, parts = _size(paragraph), 0.0, []
+    for piece in re.findall(r"\t|[^\S\t]+|\S+", text):
+        if piece == "\t":
+            x = next((stop for stop in stops if stop > x), None)
+            if x is None:
+                return None
+            continue
+        if piece.strip():
+            parts.append((x, piece))
+        x += text_width(piece, size)
+    return put_notes(spaces_from_positions(parts, lyric, size), notes)
 
 
 def _is_medley_title(paragraph) -> bool:
@@ -163,7 +190,7 @@ def read_docx_songs(file_data: bytes) -> list[tuple[SongMeta, str, str]]:
             pass  # a contagem é refeita pela app
         elif _is_medley_title(paragraph):
             groups[-1].append(f"# {paragraph.text.strip()}")
-        elif (tabbed := _tabbed_chords(paragraph, following)) is not None:
+        elif (tabbed := _chords_over_lyric(paragraph, following)) is not None:
             groups[-1].append(tabbed)
         else:
             groups[-1].extend(_paragraph_lines(paragraph))
