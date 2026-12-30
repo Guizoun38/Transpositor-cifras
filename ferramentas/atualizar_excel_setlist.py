@@ -9,10 +9,13 @@ artista, o tom original, o Bpm, o compasso e o link do YouTube, e escreve:
     ficheiro entra aqui sozinho, com a voz por preencher, e passa a aparecer em todas as folhas.
 As folhas "Setlist" e "Ministros" nunca são apagadas: ao atualizar, só "Cifras" e "Por música" são refeitas.
 
-Uso: python3 atualizar_excel_setlist.py "<pasta Cifras Acordes>" ["<pasta onde fica o Excel>"]
-Sem a 2.ª pasta, o Excel fica na pasta acima da das cifras (ex.: "Ativa - Coord").
+Uso: python3 atualizar_excel_setlist.py "<pasta Cifras Acordes>" ["<pasta onde fica o Excel>" ["<cifras.json>"]]
+Sem a 2.ª pasta, o Excel fica na pasta acima da das cifras (ex.: "Ativa - Coord"). O cifras.json (lista do
+`rclone lsjson`) é usado pelo robô: fica marcado no Excel que cifras já lá estão (ver precisa_atualizar.py).
 """
 import datetime as dt
+import hashlib
+import json
 import os
 import re
 import sys
@@ -20,11 +23,13 @@ import unicodedata
 
 from docx import Document
 from openpyxl import Workbook, load_workbook
+from openpyxl.packaging.custom import StringProperty
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.table import Table, TableStyleInfo
 
 EXCEL = "Setlist e Cifras.xlsx"
+MARK = "CifrasNaPasta"  # propriedade escondida do Excel
 VOICES = ("Feminina", "Masculina")
 MINISTERS = {"Ap Daniela": "Feminina", "Pra. Giovanna": "Feminina", "Pra. Erika": "Feminina",
              "Guilherme": "Masculina"}
@@ -35,6 +40,23 @@ AUTHOR_RE = re.compile(r"\s*·\s*Autor(?:es)?\s*:\s*", re.I)  # "Banda · Autor:
 HEAD = Font(bold=True, color="FFFFFF")
 HEAD_FILL = PatternFill("solid", fgColor="77206D")
 LINK = Font(color="0563C1", underline="single")
+
+
+def folder_mark(items):
+    """Marca que muda sempre que uma cifra entra, sai, muda de nome ou é gravada de novo."""
+    files = sorted((item["Name"], item.get("Size"), item.get("ModTime")) for item in items
+                   if item["Name"].lower().endswith((".docx", ".pdf")) and not item["Name"].startswith(("~$", "_")))
+    return hashlib.sha256(json.dumps(files).encode()).hexdigest()
+
+
+def saved_mark(book):
+    return book.custom_doc_props[MARK].value if MARK in book.custom_doc_props.names else None
+
+
+def save_mark(book, mark):
+    if MARK in book.custom_doc_props.names:
+        del book.custom_doc_props[MARK]
+    book.custom_doc_props.append(StringProperty(name=MARK, value=mark))
 
 
 def letters(text):
@@ -241,7 +263,7 @@ def write_help(book, count, when):
         "",
         "Os nomes dos ficheiros têm de seguir: Música - Ministro - Tom X (ex.: Boa Parte - Pra. Giovanna - Tom E).",
         "Os links abrem o Word e o PDF que estão na pasta Cifras Acordes.",
-        "Quando juntar cifras novas à pasta, o robô atualiza as folhas Cifras e Por música (de hora a hora). As folhas Setlist e Ministros ficam como estão.",
+        "Quando juntar cifras novas à pasta, o robô atualiza as folhas Cifras e Por música (de 15 em 15 minutos). As folhas Setlist e Ministros ficam como estão.",
         "As folhas Cifras, Por música e Como usar estão protegidas (só para ler, dá para filtrar). Para mexer: Rever → Desproteger Folha (sem palavra-passe).",
         "",
         f"Última atualização: {when} · {count} cifras",
@@ -261,7 +283,7 @@ def protect(sheet):
     sheet.protection.formatColumns = False
 
 
-def main(folder, excel_folder=None):
+def main(folder, excel_folder=None, listing=None):
     folder = os.path.abspath(folder)
     excel_folder = os.path.abspath(excel_folder or os.path.dirname(folder))
     rows = collect(folder)
@@ -292,6 +314,9 @@ def main(folder, excel_folder=None):
     write_help(book, len(rows), when)
     for name in ("Cifras", "Por música", "Como usar"):
         protect(book[name])
+    if listing:
+        with open(listing, encoding="utf-8") as file:
+            save_mark(book, folder_mark(json.load(file)))
     book.active = 0
     try:
         book.save(path)
@@ -308,4 +333,4 @@ def main(folder, excel_folder=None):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else ".", sys.argv[2] if len(sys.argv) > 2 else None)
+    main(*(sys.argv[1:4] or ["."]))

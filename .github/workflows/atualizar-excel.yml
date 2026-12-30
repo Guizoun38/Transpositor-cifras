@@ -57,21 +57,27 @@ jobs:
           PASTA="${REMOTO}${PASTA_ONEDRIVE}"
           echo "PASTA=$PASTA" >> "$GITHUB_ENV"
           rclone lsjson "$PASTA/Cifras Acordes" > cifras.json
-          rclone lsjson "$PASTA/$EXCEL" > excel.json 2>/dev/null || echo "[]" > excel.json
+          # Lista vazia = ainda não há Excel. Se a ligação falhar, a corrida pára aqui: nunca se faz um Excel
+          # novo por cima do que existe, para não perder as folhas Setlist e Ministros.
+          rclone lsjson "$PASTA" --files-only --include "/$EXCEL" > excel.json
+          python3 ferramentas/estado_excel.py < excel.json > antes.txt
+          mkdir -p trabalho
+          if [ -s antes.txt ]; then rclone copyto "$PASTA/$EXCEL" "trabalho/$EXCEL"; fi
           if [ "${{ inputs.forcar }}" = "true" ]; then echo "mudou=sim" >> "$GITHUB_OUTPUT"; else
-            echo "mudou=$(python3 ferramentas/precisa_atualizar.py cifras.json excel.json)" >> "$GITHUB_OUTPUT"; fi
+            MUDOU=$(python3 ferramentas/precisa_atualizar.py cifras.json "trabalho/$EXCEL")
+            echo "Mudou alguma coisa na pasta? $MUDOU"
+            echo "mudou=$MUDOU" >> "$GITHUB_OUTPUT"; fi
       - name: Refazer o Excel
         if: steps.check.outputs.mudou == 'sim'
         run: |
           mkdir -p trabalho/"Cifras Acordes"
           rclone copy "$PASTA/Cifras Acordes" trabalho/"Cifras Acordes" --include "*.docx" --include "*.pdf" --max-depth 1
-          rclone lsjson "$PASTA/$EXCEL" 2>/dev/null | python3 ferramentas/estado_excel.py > antes.txt || true
-          rclone copyto "$PASTA/$EXCEL" "trabalho/$EXCEL" 2>/dev/null || true
-          python3 ferramentas/atualizar_excel_setlist.py "trabalho/Cifras Acordes" trabalho
-          # Proteção: se alguém gravou o Excel entretanto, não o substitui (tenta outra vez na hora seguinte).
-          rclone lsjson "$PASTA/$EXCEL" 2>/dev/null | python3 ferramentas/estado_excel.py > agora.txt || true
+          python3 ferramentas/atualizar_excel_setlist.py "trabalho/Cifras Acordes" trabalho cifras.json
+          # Proteção: se alguém gravou o Excel entretanto, não o substitui (tenta outra vez na corrida seguinte).
+          rclone lsjson "$PASTA" --files-only --include "/$EXCEL" > excel.json
+          python3 ferramentas/estado_excel.py < excel.json > agora.txt
           if ! cmp -s antes.txt agora.txt; then
-            echo "::warning::Alguém mexeu no Excel enquanto era atualizado. Fica para a próxima hora."
+            echo "::warning::Alguém mexeu no Excel enquanto era atualizado. Fica para a próxima corrida, daqui a 15 minutos."
             exit 0
           fi
           rclone copyto "trabalho/$EXCEL" "$PASTA/$EXCEL"
